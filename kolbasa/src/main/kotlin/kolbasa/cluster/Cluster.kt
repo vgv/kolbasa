@@ -3,7 +3,6 @@ package kolbasa.cluster
 import kolbasa.cluster.admin.ClusterHelpers
 import kolbasa.cluster.schema.ShardCopies
 import kolbasa.queue.Queue
-import kolbasa.schema.IdSchema
 import kolbasa.schema.Node
 import kolbasa.schema.NodeId
 import kolbasa.schema.SchemaHelpers
@@ -28,9 +27,10 @@ import javax.sql.DataSource
  * [ClusterTopologyUpdater] on the cluster: it reads the shard map now and keeps it fresh. If you skip this step,
  * every call to them fails with `Cluster topology isn't initialized`.
  *
- * Growing the cluster needs nothing from your code beyond the node list itself. Build the [Cluster] with a function
- * that returns the current nodes, and a node added to that list is picked up by the next topology update: your
- * queues are created on it, and shards can then be migrated to it.
+ * Growing the cluster needs nothing from your code beyond the node list itself. A new node is set up first, the way
+ * every node is: [ClusterAdmin.initCluster][kolbasa.cluster.admin.ClusterAdmin.initCluster] gives it its id. Build the
+ * [Cluster] with a function that returns the current nodes, and a node added to that list is picked up by the next
+ * topology update: your queues are created on it, and shards can then be migrated to it.
  *
  * Queues work the same way. Build the [Cluster] with a function that returns the current queues, and a queue added
  * to that list is created on every node by the next topology update. To use it at once, call [updateTopology] right
@@ -115,7 +115,7 @@ class Cluster(
     /**
      * Reads the cluster topology once, right now, and returns when it is done.
      *
-     * One call asks every node for its identity, reads the shard ownership map, and – if the cluster has queues –
+     * One call reads the id of every node, reads the shard ownership map, and – if the cluster has queues –
      * creates or updates them on every node. Every node keeps a copy of the map, and for every shard the newest row of
      * all the copies wins. The shards that no node has get owners spread evenly over the nodes, and their rows go to the
      * node with the smallest id: that is how a fresh cluster is initialized. At the end, every node gets the rows its
@@ -136,6 +136,10 @@ class Cluster(
      * Other failures throw, a node that is down for example, or a shard map that can't be read. Then the old topology
      * stays. The one exception is a node that can't take the rows of the shard map: that is the last step, so the new
      * topology is already in use when the method throws, and the next update tries again.
+     *
+     * Every node must have its id before the first update, see
+     * [ClusterAdmin.initCluster][kolbasa.cluster.admin.ClusterAdmin.initCluster]. A node without an id, or two nodes
+     * with the same id, make the method throw before it writes anything.
      */
     @Synchronized
     fun updateTopology(): ClusterSchemaResult {
@@ -145,7 +149,7 @@ class Cluster(
         }
         val queues = queuesProvider.get()
 
-        val nodes = initNodes(dataSources)
+        val nodes = ClusterHelpers.readClusterNodes(dataSources)
         // A node that holds exactly our map isn't read, only its md5
         val shardMap = ShardCopies.read(nodes, topology?.shards ?: emptyMap(), topology?.shardsFingerprint)
         val schemaResult = updateSchema(nodes, queues)
@@ -173,43 +177,6 @@ class Cluster(
         return checkNotNull(topology) {
             "Cluster topology isn't initialized, call updateTopology() or ClusterTopologyUpdater.start() first"
         }
-    }
-
-    private fun initNodes(dataSources: List<DataSource>): SortedMap<Node, DataSource> {
-        var nodes = ClusterHelpers.readOrCreateNodes(dataSources)
-
-        while (remapBucketIdentifiers(nodes)) {
-            nodes = ClusterHelpers.readOrCreateNodes(dataSources)
-        }
-
-        return nodes
-    }
-
-    private fun remapBucketIdentifiers(nodes: SortedMap<Node, DataSource>): Boolean {
-        val existingBuckets = nodes.keys.map { it.identifiersBucket }.toSet()
-        val assignedBuckets = mutableSetOf<Int>()
-        var nextBucket = Node.MIN_BUCKET
-        var remappedAtLeastOnce = false
-
-        nodes.forEach { (node, dataSource) ->
-            val currentBucket = node.identifiersBucket
-
-            if (currentBucket in assignedBuckets) {
-                // if we are here, it means that the current bucket is already assigned to another node earlier
-                // we need to remap it to the next available bucket
-                while ((nextBucket in assignedBuckets) || (nextBucket in existingBuckets)) {
-                    nextBucket++
-                }
-
-                IdSchema.updateIdentifiersBucket(dataSource, currentBucket, nextBucket)
-                assignedBuckets += nextBucket
-                remappedAtLeastOnce = true
-            } else {
-                assignedBuckets += currentBucket
-            }
-        }
-
-        return remappedAtLeastOnce
     }
 
     private fun updateSchema(nodes: SortedMap<Node, DataSource>, queues: List<Queue<*>>): ClusterSchemaResult {

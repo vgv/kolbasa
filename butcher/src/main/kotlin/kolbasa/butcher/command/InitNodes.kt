@@ -13,7 +13,7 @@ internal class InitNodes : MutatingClusterCommand(name = "init-nodes") {
 
     override fun help(context: Context) =
         "Give every node that has no id yet the id from its line. Run it for a new node before an application's " +
-            "Cluster sees it: a Cluster gives such a node a random id"
+            "Cluster sees it: a Cluster refuses a node without an id"
 
     override fun execute(): Widget {
         val butcher = butcher()

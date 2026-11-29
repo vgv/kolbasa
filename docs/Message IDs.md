@@ -50,35 +50,35 @@ The first row is bucket 0 (a standalone node, or node 0 of a cluster); the next 
 
 ## How buckets are assigned
 
-**Buckets are assigned automatically, and collisions self-heal.** A node's bucket lives in its `q__node` table (the same
-internal table that holds the node's identity), and you never set it by hand. It is assigned in two layers:
+**Buckets are assigned automatically, once.** A node's bucket lives in its `q__node` table (the same internal table that holds
+the node's identity), and you never set it by hand. It is written when the node's `q__node` table is created, and it never
+changes after that:
 
-- **Seeding (first init).** The bucket is written once, when a node's `q__node` table is first created. A standalone database
-  seeds bucket `0`. In a cluster, each node is instead seeded by its position in the configured node list — `0, 1, 2, …` — so
-  freshly initialized cluster nodes normally get **distinct** buckets with no further work. A node that butcher sets up (see
-  [Butcher.md → Node ids](Butcher.md#node-ids)) gets the lowest bucket that no other node uses and that no message in the
-  cluster has an id from: a removed node's messages live on in the other nodes with their ids, and keep its bucket taken while
-  any of them is left. Seeding only applies to a node that has no `q__node` table yet; a node that already has one keeps
-  whatever bucket it was first given.
-- **Reconciliation (every `Cluster` start).** Seeding is not enough on its own — two nodes can still end up claiming the same
-  bucket, most commonly when a database that was previously run **standalone** (already sitting at bucket `0`) joins a cluster
-  whose position-0 node also wants bucket `0`. So each time the `Cluster` object starts, it reads every node's bucket and, if a
-  duplicate exists, **remaps it to the next free bucket** before any new ids are minted into the wrong range. The first node to
-  claim a bucket keeps it; only the later duplicate is moved. This repeats until every node holds a distinct bucket.
+- **A standalone database** gets bucket `0`.
+- **A cluster node** gets its bucket when butcher sets it up (see [Butcher.md → Node ids](Butcher.md#node-ids)): the lowest
+  bucket that no other node uses and that no message in the cluster has an id from. A removed node's messages live on in the
+  other nodes with their ids, and keep its bucket taken while any of them is left.
+- **A node that already has a `q__node` table** keeps whatever bucket it was first given. A standalone database that joins a
+  cluster keeps bucket `0`.
 
-The remap itself just updates the node's bucket in `q__node`; schema generation then repoints the `id` identity at the new
-bucket's range with an `ALTER SEQUENCE` (`minvalue`/`maxvalue` and a `restart`) — both steps are instant and touch no existing
-rows.
+The application's `Cluster` gives no node a bucket and changes none: it refuses a node without an id, so every node of a
+cluster has been set up by butcher.
+
+**Two nodes with one bucket.** This doesn't happen on its own, only by hand: a copied database, for example. The cluster keeps
+working: a message is found by its id *and* its shard, so a delete or an update never hits a message of the other node. What
+breaks is `move-data` between those two nodes. Its `INSERT ... ON CONFLICT DO NOTHING` skips a message whose id the target
+already has, and then the message is deleted from the source. To fix it, give one of the nodes a bucket that no node uses and no
+message has an id from: change `identifiers_bucket` in its `q__node`, then run schema generation on it, which repoints the `id`
+identity at the new range with an `ALTER SEQUENCE` (`minvalue`/`maxvalue` and a `restart`). Its old messages keep their ids, so
+wait until they are processed before you move shards between the two nodes.
 
 **Uniform with standalone mode.** This layout is identical in standalone and cluster deployments — a standalone database simply
 occupies **one bucket** (`0` by default, so all its ids share the same high bits). This is what lets a standalone queue become
-a cluster member with no id migration: the ids it minted on day one are already globally unique and correctly bucketed, and
-remap (if it happens) only changes the sequence for *future* ids — old rows keep their original ids and remain unique.
+a cluster member with no id migration: the ids it minted on day one are already globally unique and correctly bucketed.
 
-> **Caution — this is "grow," not "merge."** The self-heal above covers *future* ids only. If you try to **merge two databases
-> that were each previously run standalone**, both have historical rows in bucket `0` (each minted ids `1, 2, 3, …` in its own
-> isolated counter), so their existing ids collide. Bucket remapping does not relocate old rows, and `move-data`'s
-> `INSERT ... ON CONFLICT DO NOTHING` would silently drop one side's colliding rows during migration. The "grow into a cluster
-> with no id migration" guarantee applies to taking **one** standalone database and adding fresh nodes around it — not to
-> stitching multiple pre-existing standalone deployments together. The steps of growing one are in
+> **Caution — this is "grow," not "merge."** If you try to **merge two databases that were each previously run standalone**,
+> both have rows in bucket `0` (each minted ids `1, 2, 3, …` in its own isolated counter), so their ids collide: two nodes with
+> one bucket, as above, and a new bucket for one of them fixes only its future ids. The "grow into a cluster with no id
+> migration" guarantee applies to taking **one** standalone database and adding fresh nodes around it — not to stitching
+> multiple pre-existing standalone deployments together. The steps of growing one are in
 > [Cluster architecture.md](Cluster%20architecture.md#from-a-standalone-database-to-a-cluster).

@@ -103,14 +103,4 @@ internal object IdSchema {
         }
     }
 
-    fun updateIdentifiersBucket(dataSource: DataSource, oldBucket: Int, newBucket: Int): Boolean {
-        val sql = """
-            update $NODE_TABLE_NAME set $IDENTIFIERS_BUCKET_COLUMN_NAME=$newBucket
-            where $STATUS_COLUMN_NAME='$ACTIVE_STATUS' and $IDENTIFIERS_BUCKET_COLUMN_NAME=$oldBucket"""
-
-        val rowsUpdated = dataSource.useStatement { statement -> statement.executeUpdate(sql) }
-
-        return rowsUpdated > 0
-    }
-
 }

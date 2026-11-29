@@ -145,8 +145,8 @@ stops and changes nothing. The error shows the node's real id next to each wrong
 `Initialized node <id>`, and gives the node its copy of the shard map. Every other command refuses a node
 without an id.
 
-Do this **before** the application's `Cluster` sees the new node. `Cluster` gives a node with no id a random
-one, and then the line no longer matches.
+Do this **before** the application's `Cluster` sees the new node. `Cluster` refuses a node with no id: every
+topology update fails until the node has one.
 
 A cluster that already runs has its ids already. To find them, run `select id from q__node` on each node, or
 run `check-cluster` with any ids and read the error.

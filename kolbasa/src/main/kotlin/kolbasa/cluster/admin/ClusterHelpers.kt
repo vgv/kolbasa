@@ -43,41 +43,61 @@ internal class NodeTables(
 internal object ClusterHelpers {
 
     /**
-     * Reads every node of [dataSources] the way a [Cluster][kolbasa.cluster.Cluster] does: a node without `q__node` gets
-     * one, with a random id and the bucket of its place in the list. Throws if two nodes have the same id
+     * Reads every node of [dataSources] the way a [Cluster][kolbasa.cluster.Cluster] does. Changes nothing
+     *
+     * Unlike [readNodes], it doesn't know which id a node should have, so an error names a node by its place in the
+     * list.
+     *
+     * @throws IllegalStateException if a node has no id: no `q__node` table, or a table without its row. Or if two
+     * nodes have the same id
      */
-    fun readOrCreateNodes(dataSources: List<DataSource>): SortedMap<Node, DataSource> {
-        val allNodes = dataSources.mapIndexed { index, dataSource ->
-            IdSchema.createAndInitIdTable(dataSource, identifierBucket = Node.MIN_BUCKET + index)
-            val node = requireNotNull(IdSchema.readNodeInfo(dataSource)) {
-                "Node info is not found, dataSource: $dataSource"
+    fun readClusterNodes(dataSources: List<DataSource>): SortedMap<Node, DataSource> {
+        val result = sortedMapOf<Node, DataSource>()
+        val namesById = sortedMapOf<NodeId, MutableList<String>>()
+        val withoutId = mutableListOf<String>()
+
+        for ((index, dataSource) in dataSources.withIndex()) {
+            val name = "node ${index + 1} of ${dataSources.size} ($dataSource)"
+
+            if (!IdSchema.nodeTableExists(dataSource)) {
+                withoutId += "$name: there is no ${IdSchema.NODE_TABLE_NAME} table. Initialize the cluster first"
+                continue
             }
-            node to dataSource
+
+            val node = IdSchema.findNodeInfo(dataSource)
+            if (node == null) {
+                withoutId += "$name: ${IdSchema.NODE_TABLE_NAME} has no active row. Check the cluster"
+                continue
+            }
+
+            // Two nodes with the same id are one key here, so the check below must come before the return
+            result[node] = dataSource
+            namesById.getOrPut(node.id) { mutableListOf() } += name
         }
 
-        // check uniqueness of nodeId
-        checkNonUniqueNodeIds(allNodes.map { it.first.id })
-
-        return allNodes.associateTo(sortedMapOf()) { it }
-    }
-
-    private fun checkNonUniqueNodeIds(nodeIds: List<NodeId>) {
-        // Check nodeId uniqueness, maybe later I will add some kind of auto-fixing, but not now
-        val nonUniqueNodeIds = nodeIds
-            .groupBy { it }
-            .filterValues { it.size > 1 }
-            .keys
-
-        check(nonUniqueNodeIds.isEmpty()) {
-            "NodeId isn't unique, duplicated nodeIds: $nonUniqueNodeIds"
+        if (withoutId.isNotEmpty()) {
+            val message = StringBuilder("Nodes without an id:")
+            for (line in withoutId) {
+                message.append("\n  ").append(line)
+            }
+            throw IllegalStateException(message.toString())
         }
+
+        val sameIds = namesById.filterValues { names -> names.size > 1 }
+        if (sameIds.isNotEmpty()) {
+            val message = StringBuilder("Nodes have the same id:")
+            for ((nodeId, names) in sameIds) {
+                message.append("\n  ").append(nodeId.id).append(": ").append(names.joinToString(separator = ", "))
+            }
+            message.append("\nTwo data sources point at one database, or a database was copied. Check the cluster")
+            throw IllegalStateException(message.toString())
+        }
+
+        return result
     }
 
     /**
      * Reads every node of [nodes] and checks that it is the node it is listed as. Changes nothing
-     *
-     * A node without an id is not given one. That is what sets it apart from [readOrCreateNodes], which a
-     * [Cluster][kolbasa.cluster.Cluster] uses.
      *
      * @throws ClusterOperationException.NodeIdMismatchException if a node has another id, or a `q__node` table
      * without its row

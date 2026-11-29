@@ -115,7 +115,7 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
      * must not set up anything.
      *
      * This doesn't look at [planInitNodes], and gives an unsafe node its id as well: read the plan first. Call this
-     * before a [Cluster][kolbasa.cluster.Cluster] sees the new nodes. A Cluster gives a node without an id a random one.
+     * before a [Cluster][kolbasa.cluster.Cluster] sees the new nodes: a Cluster refuses a node without an id.
      *
      * @return the nodes this call gave an id to. A node that another process set up at the same moment is not among them
      * @throws ClusterOperationException.NodeIdMismatchException if a node has another id, or a `q__node` table without

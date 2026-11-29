@@ -1,7 +1,6 @@
 package kolbasa.schema
 
 import kolbasa.producer.ShardId
-import kotlin.random.Random
 
 internal class Node(
     val id: NodeId,
@@ -21,9 +20,5 @@ internal class Node(
         const val BITS_TO_HOLD_ID_VALUE = Long.SIZE_BITS - BITS_TO_HOLD_BUCKET_VALUE - 1 // 53 bits
 
         const val VALUE_MASK = (1.toLong() shl BITS_TO_HOLD_ID_VALUE) - 1 // 53 bits filled with 1
-
-        fun randomBucket(): Int {
-            return Random.nextInt(MIN_BUCKET, MAX_BUCKET + 1)
-        }
     }
 }

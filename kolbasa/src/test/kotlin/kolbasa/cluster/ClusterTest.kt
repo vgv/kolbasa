@@ -163,29 +163,38 @@ class ClusterTest : AbstractPostgreSQLTest() {
     }
 
     @Test
-    fun testInitCluster_All_Node_IDs_Initialized() {
-        val dataSources = mapOf(
-            "public" to dataSource,
-            FIRST_SCHEMA_NAME to dataSourceFirstSchema,
-            SECOND_SCHEMA_NAME to dataSourceSecondSchema
-        )
+    fun testUpdateTopology_NodeWithoutId_NothingWritten() {
+        // The third node is in the list, but nobody has set it up
+        val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
+        initCluster(dataSources.take(2))
+        val queue = Queue.of("test", PredefinedDataTypes.Int)
+        val cluster = Cluster(dataSources, listOf(queue))
 
-        val cluster = Cluster(dataSources.values.toList(), emptyList())
-
-        // First initialization
-        cluster.updateTopology()
-        val firstShardIDs = dataSources.mapNotNull { (_, dataSource) ->
-            IdSchema.readNodeInfo(dataSource)
+        val exception = assertThrows<IllegalStateException> {
+            cluster.updateTopology()
         }
-        assertEquals(dataSources.size, firstShardIDs.size, "Data sources: $dataSources, shardIds: $firstShardIDs")
 
-        // Second initialization, check that IDs are the same
-        cluster.updateTopology()
-        val secondShardIDs = dataSources.mapNotNull { (_, dataSource) ->
-            IdSchema.readNodeInfo(dataSource)
+        assertTrue("node 3 of 3" in exception.message.orEmpty(), exception.message)
+        assertFalse(cluster.isInitialized())
+        // The node gets no id and no copy of the map, and no node gets the queue
+        assertFalse(IdSchema.nodeTableExists(dataSourceSecondSchema))
+        assertFalse(ShardSchema.shardTableExists(dataSourceSecondSchema))
+        dataSources.forEach { assertFalse(hasQueueTable(it, queue)) }
+    }
+
+    @Test
+    fun testUpdateTopology_SameBucket_LeftAsItIs() {
+        // The third node has the bucket of the first one, as a copied database would
+        val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
+        val firstBucket = initCluster(dataSources).keys.first().identifiersBucket
+        dataSourceSecondSchema.useStatement { statement ->
+            statement.execute("update ${IdSchema.NODE_TABLE_NAME} set identifiers_bucket = $firstBucket")
         }
-        assertEquals(dataSources.size, secondShardIDs.size, "Data sources: $dataSources, shardIds: $secondShardIDs")
-        assertEquals(firstShardIDs, secondShardIDs)
+
+        Cluster(dataSources, emptyList()).updateTopology()
+
+        // The cluster works, and the bucket stays: changing it is the operator's job
+        assertEquals(firstBucket, IdSchema.findNodeInfo(dataSourceSecondSchema)?.identifiersBucket)
     }
 
     @Test

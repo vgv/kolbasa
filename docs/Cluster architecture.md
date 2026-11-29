@@ -328,9 +328,9 @@ managed:
   `ClusterTopologyUpdaterOptions.interval` (default **1 minute**). There is no push or live subscription. The practical
   consequence: after an operator changes ownership (a migration step), it takes up to one refresh interval for every client to
   notice. This lag is *designed for* — the migration protocol stays correct across it (see [Shard migration](#shard-migration)).
-- **Startup also reconciles identity and schema.** Bringing up a `Cluster` remaps any colliding
-  [buckets](Message%20IDs.md) and runs [schema generation](#schema-consistency) on every node, so all nodes share one
-  identity scheme and one schema before traffic flows.
+- **Startup also checks identity and updates the schema.** Bringing up a `Cluster` reads the id of every node and refuses a
+  node without one, see [Butcher.md → Node ids](Butcher.md#node-ids). Then it runs [schema generation](#schema-consistency) on
+  every node, so all nodes share one schema before traffic flows.
 
 **Editing the map by hand.** The usual way to change the map is [butcher](Butcher.md), the cluster operator CLI, or the same
 operations from code through `kolbasa.cluster.admin.ClusterAdmin` (see
@@ -353,10 +353,10 @@ nothing else to run. Two things to keep in mind:
 
 > **If a node is down.** Because the map is *cached* in every client, routing keeps working off the last snapshot — a brief
 > outage of a node does not by itself stall producers or consumers. What stops is the *refresh*: each refresh reads from **all**
-> nodes (it reconciles identity and schema too), so if any node is unreachable, the whole refresh fails and the cached map is
-> simply kept as-is. A failed refresh does not stop the updates: the `ClusterTopologyUpdater` schedules the next one anyway, and
-> the map catches up as soon as every node answers again. No node is special: every one of them has the map. While any node is
-> down, no client sees a migration.
+> nodes (it checks identity and updates the schema too), so if any node is unreachable, the whole refresh fails and the cached
+> map is simply kept as-is. A failed refresh does not stop the updates: the `ClusterTopologyUpdater` schedules the next one
+> anyway, and the map catches up as soon as every node answers again. No node is special: every one of them has the map. While
+> any node is down, no client sees a migration.
 >
 > **If a node takes no writes**, a read-only one for example, the refresh still reads the map and the clients use it. Only the
 > copy of that node can't be brought up to date. Once it lags behind, after any change, the refresh ends with an error, a warning
@@ -663,8 +663,8 @@ here is the architectural shape.)
 
 1. Stand up a new PostgreSQL database, add its line to the butcher config and run `butcher init-cluster`: the node gets its id,
    its bucket and a copy of the shard map, see [Butcher.md](Butcher.md#init-cluster). Then add it to the cluster's node list. It
-   owns no shards yet. (A `Cluster` that sees the node first gives it a random id, and creates its copy of the map with its next
-   refresh.)
+   owns no shards yet. (Do it in this order: a `Cluster` refuses a node without an id, and its topology updates fail until the
+   node has one.)
 2. Create the kolbasa schema (all your queue tables) on the new node, so it can hold data once shards migrate in. Any of three
    ways works — pick whichever fits how your application is wired:
    - **Do nothing — let the `Cluster` do it.** The easiest option *if you supplied the node list as a dynamic supplier*
