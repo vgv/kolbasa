@@ -23,8 +23,8 @@ import javax.sql.DataSource
  * Creating a ClusterAdmin touches no database: it only remembers the nodes. That matters because an operator
  * reaches for it exactly when a cluster is in a bad state, and a tool that repaired the schema or seeded the
  * shard table on its way in would destroy the evidence it was asked to look at. Compare with
- * [Cluster][kolbasa.cluster.Cluster], which does initialize what it needs when it starts, and is therefore
- * the wrong thing to diagnose a cluster with.
+ * [Cluster][kolbasa.cluster.Cluster], which writes when it starts: it creates the queues on every node and brings
+ * the copies of the shard map up to date. That makes it the wrong thing to diagnose a cluster with.
  *
  * Every method first checks that every node can be reached, and fails with
  * [ClusterOperationException.NodesUnreachableException] naming the ones that can't.

@@ -144,6 +144,11 @@ With this bean the starter creates:
 - four beans: `kolbasaClusterProducer`, `kolbasaClusterConsumer`, `kolbasaClusterMutator` and
   `kolbasaClusterInspector`. You use them the same way as in standalone mode, by their interfaces.
 
+**The cluster must be set up before the first start.** Every node needs its id, and the cluster needs its shard map.
+Without them the first topology read fails, and the application doesn't start. An operator sets the cluster up with
+`butcher init-cluster`, or the application does it itself, see
+[Recipe: setting up the cluster at startup](#recipe-setting-up-the-cluster-at-startup).
+
 **Mark the node `DataSource`s with `defaultCandidate = false`.** Spring Boot creates its own `DataSource` only when the
 application has none. Without `defaultCandidate = false`, Boot sees your nodes and doesn't create its own. Then whatever
 in your application needs the `DataSource` gets a node instead of your database, or, with two or more nodes, can't
@@ -165,6 +170,34 @@ Other fields of `KolbasaClusterSettings`:
   15 minutes), on what executor, and what to do when a read fails.
 
 From Java, use `KolbasaClusterSettings.builder(nodes, queues)`, the same as in standalone mode.
+
+### Recipe: setting up the cluster at startup
+
+The application can set the cluster up itself, in the method of the settings bean:
+
+```kotlin
+@Bean
+fun kolbasaClusterSettings(): KolbasaClusterSettings {
+    val admin = ClusterAdmin(mapOf(NodeId("node-01") to nodeA(), NodeId("node-02") to nodeB()))
+    val unsafeNodes = admin.planInitCluster().unsafeNodes
+    check(unsafeNodes.isEmpty()) { "These nodes hold messages, but have no id yet: $unsafeNodes" }
+    admin.initCluster()
+
+    return KolbasaClusterSettings(
+        nodes = listOf(nodeA(), nodeB()),
+        queues = listOf(ORDERS)
+    )
+}
+```
+
+The settings bean is created before the `Cluster`, so the cluster is set up before its first topology read. On a cluster
+that is set up, `initCluster()` does nothing, so it runs on every start. A node added to the list is set up on the next
+start.
+
+The check does what butcher does before it asks. A node that holds messages but has no id yet, a database used without a
+cluster for example, would be set up too, and its messages of the shards that other nodes own would never be read.
+`initCluster()` doesn't ask, so the check stops the start instead. To grow such a database into a cluster, see
+[Cluster architecture.md](Cluster%20architecture.md#from-a-standalone-database-to-a-cluster).
 
 ---
 

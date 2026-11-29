@@ -160,6 +160,19 @@ That is the whole migration of application code: build a `Cluster`, start a `Clu
 treatment (`ClusterMutator`, `ClusterInspector`) — see [The cluster roles](#the-cluster-roles). Everything else in this document
 explains what that `Cluster` object does on your behalf.
 
+**Set the cluster up first.** Before the first start, every node needs its id and the cluster needs its shard map.
+`butcher init-cluster` does it (see [Butcher.md](Butcher.md#init-cluster)), and so does the same call from code:
+
+```kotlin
+val admin = ClusterAdmin(mapOf(NodeId("node-01") to nodeA, NodeId("node-02") to nodeB, NodeId("node-03") to nodeC))
+admin.initCluster()
+```
+
+On a cluster that is set up it does nothing, so the code can run it on every start. Without it, `updater.start()` throws: a
+`Cluster` refuses a node without an id, and a cluster without a shard map. Unlike butcher, `initCluster()` asks nothing about a
+node that already holds messages: read `planInitCluster()` first, see
+[Butcher.md → The same thing from code](Butcher.md#the-same-thing-from-code).
+
 ### One `Cluster` object per kolbasa cluster
 
 A `Cluster` object represents exactly one kolbasa cluster — the set of PostgreSQL nodes you pass into it. It is a long-lived
@@ -249,9 +262,9 @@ the shard you choose starts taking effect.
 ## Cluster topology
 
 We now know there are 1024 shards and that each is owned by one node — but *which* node owns *which* shard is not fixed by any
-rule. The assignment is arbitrary (it starts random) and changes over the cluster's life as shards migrate, so it cannot be
-computed; it has to be written down somewhere every client can read. That record is the one piece of genuinely shared state in a
-cluster.
+rule. The assignment is arbitrary (it starts as an even spread) and changes over the cluster's life as shards migrate, so it
+cannot be computed; it has to be written down somewhere every client can read. That record is the one piece of genuinely shared
+state in a cluster.
 
 It is the **shard ownership map**: for each of the 1024 shards, which node produces it and which node consumes it. It lives in an
 internal table, `q__shard`, and every node keeps a copy of it:
@@ -299,8 +312,8 @@ row for it, gets the same initial revision.
   1023 | node B        | node B        | (null)             | 1970-01-01 00:00:00+00
 ```
 
-Shard 1 was moved to node C after kolbasa seeded the table, so its revision is the time of that move. The other rows still have
-the revision they were seeded with.
+Shard 1 was moved to node C after butcher created the map, so its revision is the time of that move. The other rows still have
+the initial revision.
 
 (The `*_node` values shown are friendly labels; the real column holds each node's **node id**, kept in its `q__node` table. A
 node that butcher sets up gets the id from its config line (see [Butcher.md → Node ids](Butcher.md#node-ids)); a node of an
@@ -308,7 +321,7 @@ older cluster, or a database used standalone by an older kolbasa, has a random 1
 different: `consumer_node` is null and `next_consumer_node` names the destination — see [Shard migration](#shard-migration).)
 
 Every client process holds a **`Cluster`** object (`kolbasa.cluster.Cluster`) — it keeps a `DataSource` for every node and a
-cached snapshot of this table, which all the routing below consults. Three things are worth knowing about how that snapshot is
+cached snapshot of this table, which all the routing below consults. A few things are worth knowing about how that snapshot is
 managed:
 
 - **Every node keeps a copy, and the newest row wins.** A `Cluster` reads the copies of all nodes and merges them row by row:

@@ -1205,8 +1205,9 @@ if (!balance.isBalanced) {
 
 Creating a `ClusterAdmin` touches no database: it only remembers the nodes. That matters because you reach for it
 when a cluster is already in a bad state, and a tool that repaired the schema or seeded the shard table on
-its way in would destroy the evidence it was asked to look at. (`Cluster` does initialize what it needs when
-it starts, which is why it is the wrong thing to diagnose a cluster with.)
+its way in would destroy the evidence it was asked to look at. (`Cluster` writes when it starts: it creates the
+queues on every node and brings the copies of the shard map up to date. That is why it is the wrong thing to
+diagnose a cluster with.)
 
 Every call starts with two checks. First, every node must be reachable: if one isn't, the call fails with
 `NodesUnreachableException`, which names every such node. A long `rebalanceCluster` or `drainNodes` checks this
