@@ -26,8 +26,8 @@ import java.util.concurrent.CompletableFuture
  * This class is a thin wrapper around a [Cluster]: it holds no connections of its own and creates a plain
  * [DatabaseProducer][kolbasa.producer.datasource.DatabaseProducer] per node behind the scenes. Creating one is
  * cheap, but `options` and `shardStrategy` are fixed at that moment, so keep one instance per set of defaults you
- * need. The [Cluster] must be initialized before the first `send()`: by a [ClusterTopologyUpdater], or by your own
- * call to [Cluster.updateTopology].
+ * need. The [Cluster] must have read its topology before the first `send()`: by a [ClusterTopologyUpdater], or by
+ * your own call to [Cluster.updateTopology].
  *
  * This class implements the [Producer] interface, so it's easy to use instead of [DatabaseProducer] if you need to
  * migrate from a single-node setup to a Kolbasa cluster.

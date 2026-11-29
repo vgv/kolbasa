@@ -50,7 +50,7 @@ class ClusterTest : AbstractPostgreSQLTest() {
         val cluster = Cluster(dataSources, emptyList())
 
         // Topology not updated
-        assertFalse(cluster.isInitialized())
+        assertFalse(cluster.hasTopology())
         assertThrows<IllegalStateException> {
             cluster.getTopology()
         }
@@ -59,10 +59,25 @@ class ClusterTest : AbstractPostgreSQLTest() {
         cluster.updateTopology()
 
         // Topology updated
-        assertTrue(cluster.isInitialized())
+        assertTrue(cluster.hasTopology())
         assertDoesNotThrow {
             cluster.getTopology()
         }
+    }
+
+    @Test
+    fun testSend_BeforeTheTopologyIsRead() {
+        val cluster = Cluster(listOf(dataSource, dataSourceFirstSchema), emptyList())
+        val queue = Queue.of("test_queue", PredefinedDataTypes.String)
+
+        val exception = assertThrows<IllegalStateException> {
+            ClusterProducer(cluster).send(queue, "message")
+        }
+
+        assertEquals(
+            "The cluster topology hasn't been read yet. Call updateTopology() or ClusterTopologyUpdater.start() first",
+            exception.message
+        )
     }
 
     @Test
@@ -175,7 +190,7 @@ class ClusterTest : AbstractPostgreSQLTest() {
         }
 
         assertTrue("node 3 of 3" in exception.message.orEmpty(), exception.message)
-        assertFalse(cluster.isInitialized())
+        assertFalse(cluster.hasTopology())
         // The node gets no id and no copy of the map, and no node gets the queue
         assertFalse(IdSchema.nodeTableExists(dataSourceSecondSchema))
         assertFalse(ShardSchema.shardTableExists(dataSourceSecondSchema))
@@ -210,7 +225,7 @@ class ClusterTest : AbstractPostgreSQLTest() {
         }
 
         assertEquals("There is no shard map on any node. Initialize the cluster first", exception.message)
-        assertFalse(cluster.isInitialized())
+        assertFalse(cluster.hasTopology())
         // No node gets a shard table or the queue
         dataSources.forEach { node ->
             assertFalse(ShardSchema.shardTableExists(node))
@@ -551,7 +566,7 @@ class ClusterTest : AbstractPostgreSQLTest() {
 
         // Both nodes come back, the second one with its failures. Nothing throws, and the topology is in use anyway
         val failed = cluster.updateTopology()
-        assertTrue(cluster.isInitialized())
+        assertTrue(cluster.hasTopology())
         val first = requireNotNull(IdSchema.findNodeInfo(dataSourceFirstSchema)).id
         val second = requireNotNull(IdSchema.findNodeInfo(dataSourceSecondSchema)).id
         assertEquals(setOf(first, second), failed.nodes.keys)

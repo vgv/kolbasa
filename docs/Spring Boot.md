@@ -356,8 +356,8 @@ fun auditProducer(cluster: Cluster) = ClusterProducer(cluster, ProducerOptions(p
 ```
 
 In standalone mode, depend on `kolbasaStandaloneSchemaInitializer`. Without it, a send while the application starts
-fails: with `Cluster topology isn't initialized` in cluster mode, and with `relation "…" does not exist` in standalone
-mode.
+fails: with `The cluster topology hasn't been read yet` in cluster mode, and with `relation "…" does not exist` in
+standalone mode.
 
 ---
 

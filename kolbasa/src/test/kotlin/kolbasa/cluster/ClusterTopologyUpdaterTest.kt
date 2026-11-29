@@ -61,7 +61,7 @@ class ClusterTopologyUpdaterTest : AbstractPostgreSQLTest() {
 
         updater.start()
 
-        assertTrue(cluster.isInitialized())
+        assertTrue(cluster.hasTopology())
     }
 
     @Test
@@ -124,7 +124,7 @@ class ClusterTopologyUpdaterTest : AbstractPostgreSQLTest() {
         // to the handler
         ClusterTopologyUpdater(cluster, options(interval = Duration.ofMinutes(1)) { errors += it }).start()
 
-        assertTrue(cluster.isInitialized())
+        assertTrue(cluster.hasTopology())
         val second = requireNotNull(IdSchema.findNodeInfo(dataSourceSecondSchema)).id
         val error = errors.single() as TopologyUpdateError.SchemaFailed
         assertEquals(setOf(second), error.result.failedNodes.keys)
@@ -178,7 +178,7 @@ class ClusterTopologyUpdaterTest : AbstractPostgreSQLTest() {
         // Now it is, and the same call works
         failingNode.failing = false
         assertDoesNotThrow { updater.start() }
-        assertTrue(cluster.isInitialized())
+        assertTrue(cluster.hasTopology())
     }
 
     @Test
@@ -231,7 +231,7 @@ class ClusterTopologyUpdaterTest : AbstractPostgreSQLTest() {
         updater.close()
 
         // The roles keep the last topology, and the cluster can still be updated by hand
-        assertTrue(cluster.isInitialized())
+        assertTrue(cluster.hasTopology())
         assertSame(lastTopology, cluster.getTopology())
         assertDoesNotThrow { cluster.updateTopology() }
     }

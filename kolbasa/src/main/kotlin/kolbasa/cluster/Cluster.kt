@@ -27,7 +27,7 @@ import javax.sql.DataSource
  *
  * A new instance knows nothing about the nodes yet. Before you use any of the four classes, start a
  * [ClusterTopologyUpdater] on the cluster: it reads the shard map now and keeps it fresh. If you skip this step,
- * every call to them fails with `Cluster topology isn't initialized`.
+ * every call to them fails with `The cluster topology hasn't been read yet`.
  *
  * Growing the cluster needs nothing from your code beyond the node list itself. A new node is set up first, the way
  * every node is: [ClusterAdmin.initCluster][kolbasa.cluster.admin.ClusterAdmin.initCluster] gives it its id and its
@@ -171,13 +171,13 @@ class Cluster(
      * Whether the cluster topology has been read at least once, by [updateTopology] or [ClusterTopologyUpdater.start].
      * Until then, every call to a [ClusterProducer], [ClusterConsumer], [ClusterMutator] or [ClusterInspector] fails.
      */
-    fun isInitialized(): Boolean {
+    fun hasTopology(): Boolean {
         return topology != null
     }
 
     internal fun getTopology(): ClusterTopology {
         return checkNotNull(topology) {
-            "Cluster topology isn't initialized, call updateTopology() or ClusterTopologyUpdater.start() first"
+            "The cluster topology hasn't been read yet. Call updateTopology() or ClusterTopologyUpdater.start() first"
         }
     }
 
