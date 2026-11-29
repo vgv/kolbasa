@@ -40,8 +40,14 @@ class HighLevelCommandsTest : AbstractPostgreSQLTest() {
 
     @BeforeEach
     fun before() {
-        // Seeded the way a real cluster is: by an application starting against it. That creates every
-        // node's identity, the shard table with all 1024 shards, and the queue on every node
+        // Set up the way a real cluster is: init-cluster gives every node its id and a copy of the shard map with all
+        // 1024 shards, then an application creates the queue on every node
+        val nodes = mapOf(
+            NodeId("node-01") to dataSource,
+            NodeId("node-02") to dataSourceFirstSchema,
+            NodeId("node-03") to dataSourceSecondSchema
+        )
+        ClusterAdmin(nodes).initCluster()
         Cluster(dataSources, listOf(QUEUE)).updateTopology()
     }
 
@@ -338,12 +344,12 @@ class HighLevelCommandsTest : AbstractPostgreSQLTest() {
             "dbname=$databaseName schema=$schema\n"
 
     /**
-     * The cluster as code sees it, every node by the id the application gave it
+     * The cluster as code sees it, every node by its id
      */
     private fun admin(): ClusterAdmin = ClusterAdmin(dataSources.associateBy { dataSource -> NodeId(nodeIdOf(dataSource)) })
 
     /**
-     * The id the application gave this node when it started
+     * The id of this node, from its q__node
      */
     private fun nodeIdOf(dataSource: DataSource): String =
         dataSource.connection.use { connection ->

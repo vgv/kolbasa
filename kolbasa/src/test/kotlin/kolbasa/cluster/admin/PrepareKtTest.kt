@@ -1,7 +1,6 @@
 package kolbasa.cluster.admin
 
 import kolbasa.test.AbstractPostgreSQLTest
-import kolbasa.cluster.Cluster
 import kolbasa.cluster.Shard
 import kolbasa.cluster.schema.ShardSchema
 import kolbasa.producer.ShardId
@@ -23,8 +22,7 @@ class PrepareKtTest : AbstractPostgreSQLTest() {
     fun testPrepare_Success() {
         // PREPARE everything
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
-        val nodes = ClusterHelpers.readOrCreateNodes(dataSources)
-        ClusterAdmin(nodesById(dataSources)).initShards()
+        val nodes = initCluster(dataSources)
         val shards = ShardSchema.readShards(dataSource)
 
         val sourceNode = nodes.keys.random()
@@ -77,8 +75,7 @@ class PrepareKtTest : AbstractPostgreSQLTest() {
     fun testPrepare_TargetNodeDoesNotExist() {
         // PREPARE everything
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
-        val nodes = ClusterHelpers.readOrCreateNodes(dataSources)
-        ClusterAdmin(nodesById(dataSources)).initShards()
+        val nodes = initCluster(dataSources)
 
         val targetNode = NodeId("this-node-identifier-does-not-exist-${System.nanoTime()}")
 
@@ -100,8 +97,7 @@ class PrepareKtTest : AbstractPostgreSQLTest() {
     fun testPrepare_MoveShardToTheSameNode() {
         // PREPARE everything
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
-        val nodes = ClusterHelpers.readOrCreateNodes(dataSources)
-        ClusterAdmin(nodesById(dataSources)).initShards()
+        val nodes = initCluster(dataSources)
         val shards = ShardSchema.readShards(dataSource)
 
         val sourceNode = nodes.keys.random()
@@ -128,10 +124,9 @@ class PrepareKtTest : AbstractPostgreSQLTest() {
     @Test
     fun testPrepareAndFinalize_WriteTheirRowsToEveryNode_AndNothingElse() {
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
-        val nodes = ClusterHelpers.readOrCreateNodes(dataSources)
+        val nodes = initCluster(dataSources)
         val (first, second, third) = nodes.values.toList()
         val targetNode = nodes.keys.last().id
-        ClusterAdmin(nodesById(dataSources)).initShards()
 
         // The copies differ: an edit with a revision far ahead of every clock that only the first node has, a shard that the
         // second node lacks, and a row of the third node with the same revision and other nodes
@@ -174,10 +169,9 @@ class PrepareKtTest : AbstractPostgreSQLTest() {
     @Test
     fun testPrepare_HandEditOnAnotherNode_IsSeen() {
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
-        val nodes = ClusterHelpers.readOrCreateNodes(dataSources)
+        val nodes = initCluster(dataSources)
         val (first, _, third) = nodes.values.toList()
         val targetNode = nodes.keys.last().id
-        Cluster(dataSources, emptyList()).updateTopology()
 
         // A shard of another node is given to the target by hand, on one node only
         val shard = requireNotNull(ShardSchema.readShards(first).values.find { it.consumerNode != targetNode }).shard
@@ -193,11 +187,10 @@ class PrepareKtTest : AbstractPostgreSQLTest() {
     @Test
     fun testPrepare_NodeRejectsRows_OtherNodesGetThem() {
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
-        val nodes = ClusterHelpers.readOrCreateNodes(dataSources)
+        val nodes = initCluster(dataSources)
         val (first, middle, last) = nodes.values.toList()
         val middleNode = nodes.keys.toList()[1]
         val targetNode = nodes.keys.last().id
-        Cluster(dataSources, emptyList()).updateTopology()
 
         // The middle node can't take any row
         rejectRows(middle)
@@ -220,9 +213,8 @@ class PrepareKtTest : AbstractPostgreSQLTest() {
     @Test
     fun testPrepare_NoNodeTakesRows_NothingChanged() {
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
-        val nodes = ClusterHelpers.readOrCreateNodes(dataSources)
+        val nodes = initCluster(dataSources)
         val targetNode = nodes.keys.last().id
-        ClusterAdmin(nodesById(dataSources)).initShards()
         val map = ShardSchema.readShards(dataSource)
         dataSources.forEach { rejectRows(it) }
 

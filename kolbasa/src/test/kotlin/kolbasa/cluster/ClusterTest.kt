@@ -1,6 +1,7 @@
 package kolbasa.cluster
 
-import kolbasa.cluster.admin.ClusterHelpers
+import kolbasa.cluster.admin.initCluster
+import kolbasa.cluster.admin.initNodes
 import kolbasa.test.AbstractPostgreSQLTest
 import kolbasa.cluster.schema.ShardCopies
 import kolbasa.cluster.schema.ShardSchema
@@ -45,6 +46,7 @@ class ClusterTest : AbstractPostgreSQLTest() {
     @Test
     fun testInitCluster_Test_Topology_Init_And_Not() {
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
+        initCluster(dataSources)
         val cluster = Cluster(dataSources, emptyList())
 
         // Topology not updated
@@ -66,6 +68,7 @@ class ClusterTest : AbstractPostgreSQLTest() {
     @Test
     fun testInitCluster_If_Topology_The_Same() {
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
+        initCluster(dataSources)
 
         val cluster = Cluster(dataSources, emptyList())
 
@@ -84,19 +87,20 @@ class ClusterTest : AbstractPostgreSQLTest() {
     @Test
     fun testUpdateTopology_SameFingerprint_RowsNotReadAgain() {
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
+        val nodes = initCluster(dataSources)
         val countingNodes = dataSources.associateWith { CountingDataSource(it) }
         val cluster = Cluster(countingNodes.values.toList(), emptyList())
 
-        // The map is seeded, and every node gets a copy
+        // The first update reads every copy
         cluster.updateTopology()
-        val readsAfterSeeding = countingNodes.values.sumOf { it.shardTableReads.get() }
+        val readsAfterFirstUpdate = countingNodes.values.sumOf { it.shardTableReads.get() }
 
         // The map hasn't changed: no node is read, only their md5
         cluster.updateTopology()
-        assertEquals(readsAfterSeeding, countingNodes.values.sumOf { it.shardTableReads.get() })
+        assertEquals(readsAfterFirstUpdate, countingNodes.values.sumOf { it.shardTableReads.get() })
 
         // A hand edit on one node changes its md5, so only that node is read
-        val editedNode = ClusterHelpers.readOrCreateNodes(dataSources).values.last()
+        val editedNode = nodes.values.last()
         editedNode.useStatement { statement: Statement ->
             statement.execute(
                 """
@@ -107,7 +111,7 @@ class ClusterTest : AbstractPostgreSQLTest() {
             )
         }
         cluster.updateTopology()
-        assertEquals(readsAfterSeeding + 1, countingNodes.values.sumOf { it.shardTableReads.get() })
+        assertEquals(readsAfterFirstUpdate + 1, countingNodes.values.sumOf { it.shardTableReads.get() })
         assertEquals(NodeId("node-x"), cluster.getTopology().shards[ShardId.of(5)]?.producerNode)
     }
 
@@ -118,6 +122,7 @@ class ClusterTest : AbstractPostgreSQLTest() {
             FIRST_SCHEMA_NAME to dataSourceFirstSchema,
             SECOND_SCHEMA_NAME to dataSourceSecondSchema
         )
+        val nodes = initCluster(dataSources.values.toList())
 
         val cluster = Cluster(dataSources.values.toList(), emptyList())
 
@@ -132,8 +137,8 @@ class ClusterTest : AbstractPostgreSQLTest() {
         val newProducerConsumerNode = (firstTopology.nodes.keys - currentProducerConsumerNode).random()
         assertNotEquals(currentProducerConsumerNode, newProducerConsumerNode)
 
-        // The map is seeded on the node with the smallest id
-        val shardTableNode = ClusterHelpers.readOrCreateNodes(dataSources.values.toList()).values.first()
+        // An edit on one copy, the one of the node with the smallest id
+        val shardTableNode = nodes.values.first()
         shardTableNode.useStatement { statement: Statement ->
             val sql = """
                 update
@@ -186,6 +191,7 @@ class ClusterTest : AbstractPostgreSQLTest() {
     @Test
     fun testInitCluster_If_No_Shard_Table_At_All() {
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
+        initNodes(dataSources)
 
         val cluster = Cluster(dataSources, emptyList())
         cluster.updateTopology()
@@ -200,7 +206,7 @@ class ClusterTest : AbstractPostgreSQLTest() {
     @Test
     fun testUpdateTopology_ShardsNoNodeHas_FilledOnTheSmallestNode() {
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
-        val nodes = ClusterHelpers.readOrCreateNodes(dataSources)
+        val nodes = initNodes(dataSources)
         val second = nodes.values.toList()[1]
 
         // An incomplete map on the second node, no map anywhere else
@@ -225,7 +231,7 @@ class ClusterTest : AbstractPostgreSQLTest() {
     @Test
     fun testUpdateTopology_TwoMapsWithTheSameRevision_BecomeOne() {
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
-        val nodes = ClusterHelpers.readOrCreateNodes(dataSources)
+        val nodes = initNodes(dataSources)
         val (first, second, _) = nodes.values.toList()
 
         // Two random maps on two nodes, every row of both with the initial revision
@@ -260,14 +266,14 @@ class ClusterTest : AbstractPostgreSQLTest() {
     @Test
     fun testUpdateTopology_ClientsWithDifferentNodes_ComeToOneMap() {
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
-        val nodes = ClusterHelpers.readOrCreateNodes(dataSources)
+        val nodes = initNodes(dataSources)
         val (first, second, third) = nodes.values.toList()
         dataSources.forEach { seedRandomMap(it, nodes.keys.toList()) }
 
         // Two clients that know different nodes read at the same moment, before any of them writes. So they pick
         // different rows: one takes the rows of the first node, the other one the rows of the second
-        val nodesOfOne = ClusterHelpers.readOrCreateNodes(listOf(first, second))
-        val nodesOfAnother = ClusterHelpers.readOrCreateNodes(listOf(second, third))
+        val nodesOfOne = nodes.filterValues { it == first || it == second }.toSortedMap()
+        val nodesOfAnother = nodes.filterValues { it == second || it == third }.toSortedMap()
         val mapOfOne = ShardCopies.read(nodesOfOne, emptyMap(), null)
         val mapOfAnother = ShardCopies.read(nodesOfAnother, emptyMap(), null)
         assertNotEquals(mapOfOne.mergedShards, mapOfAnother.mergedShards)
@@ -289,7 +295,7 @@ class ClusterTest : AbstractPostgreSQLTest() {
     @Test
     fun testUpdateTopology_MapOnOneNode_EveryNodeGetsACopy() {
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
-        val nodes = ClusterHelpers.readOrCreateNodes(dataSources)
+        val nodes = initNodes(dataSources)
         val second = nodes.values.toList()[1]
 
         // The map on one node only, as kolbasa kept it before every node had a copy
@@ -308,11 +314,12 @@ class ClusterTest : AbstractPostgreSQLTest() {
     @Test
     fun testUpdateTopology_HandEditOnAnyNode_EveryNodeGetsIt() {
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
+        val nodes = initCluster(dataSources)
         val cluster = Cluster(dataSources, emptyList())
         cluster.updateTopology()
 
         // An operator edits the copy on the last node
-        val lastNode = ClusterHelpers.readOrCreateNodes(dataSources).values.last()
+        val lastNode = nodes.values.last()
         lastNode.useStatement { statement: Statement ->
             statement.execute(
                 """
@@ -333,10 +340,10 @@ class ClusterTest : AbstractPostgreSQLTest() {
 
     @Test
     fun testUpdateTopology_LaggingCopies_CatchUp() {
-        val nodes = ClusterHelpers.readOrCreateNodes(listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema))
-        val (first, second, third) = nodes.values.toList()
+        val (first, second, third) = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
 
         // A cluster of two nodes for now, with an edit of shard 5 that both of them got
+        initCluster(listOf(first, second))
         val dataSources = mutableListOf(first, second)
         val cluster = Cluster({ dataSources.toList() }, { emptyList() })
         cluster.updateTopology()
@@ -355,7 +362,8 @@ class ClusterTest : AbstractPostgreSQLTest() {
             statement.execute("delete from ${ShardSchema.SHARD_TABLE_NAME} where ${ShardSchema.SHARD_COLUMN_NAME} in (5, 7)")
         }
         ShardSchema.writeShards(second, listOf(Shard(shard5.shard, NodeId("node-x"), NodeId("node-x"), null, Instant.EPOCH)))
-        // ...and a new node joins, with no copy yet
+        // ...and a new node joins, with its id but no copy yet
+        initNodes(listOf(first, second, third))
         dataSources += third
 
         cluster.updateTopology()
@@ -368,7 +376,7 @@ class ClusterTest : AbstractPostgreSQLTest() {
     @Test
     fun testUpdateTopology_NodeRejectsRows_NewTopologyInUseAndOtherNodesRepaired() {
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
-        val nodes = ClusterHelpers.readOrCreateNodes(dataSources)
+        val nodes = initCluster(dataSources)
         val (first, middle, last) = nodes.values.toList()
         val middleNode = nodes.keys.toList()[1]
 
@@ -411,7 +419,7 @@ class ClusterTest : AbstractPostgreSQLTest() {
     @Test
     fun testUpdateTopology_ShardTableReadFails_OldTopologyStays() {
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
-        val nodes = ClusterHelpers.readOrCreateNodes(dataSources)
+        val nodes = initNodes(dataSources)
         val secondNode = nodes.keys.toList()[1]
         val second = nodes.getValue(secondNode)
 
@@ -442,7 +450,7 @@ class ClusterTest : AbstractPostgreSQLTest() {
     @Test
     fun testUpdateTopology_ShardTableCreatedAtTheSameMoment_SecondTryFindsIt() {
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
-        val nodes = ClusterHelpers.readOrCreateNodes(dataSources)
+        val nodes = initNodes(dataSources)
         val first = nodes.values.first()
 
         // Another client is creating the table on the first node right now and hasn't committed yet
@@ -469,14 +477,16 @@ class ClusterTest : AbstractPostgreSQLTest() {
     fun testUpdateTopology_NodeAddedLater_GetsQueues() {
         val queue = Queue.of("test", PredefinedDataTypes.Int)
         var nodes = listOf(dataSource, dataSourceFirstSchema)
+        initCluster(nodes)
         val cluster = Cluster({ nodes }, { listOf(queue) })
 
         cluster.updateTopology()
         assertTrue(hasQueueTable(dataSourceFirstSchema, queue))
         assertFalse(hasQueueTable(dataSourceSecondSchema, queue))
 
-        // A new node joins the cluster, and the next update creates the queue on it
+        // A new node joins the cluster: init-cluster sets it up, and the next update creates the queue on it
         nodes = nodes + dataSourceSecondSchema
+        initCluster(nodes)
         cluster.updateTopology()
 
         assertTrue(hasQueueTable(dataSourceSecondSchema, queue))
@@ -487,6 +497,7 @@ class ClusterTest : AbstractPostgreSQLTest() {
         val first = Queue.of("first", PredefinedDataTypes.Int)
         val second = Queue.of("second", PredefinedDataTypes.Int)
         val nodes = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
+        initCluster(nodes)
         var queues = listOf(first)
         val cluster = Cluster({ nodes }, { queues })
 
@@ -504,6 +515,7 @@ class ClusterTest : AbstractPostgreSQLTest() {
     @Test
     fun testUpdateTopology_FailedStatement_ReturnedAndRetried() {
         val queue = Queue.of("test", PredefinedDataTypes.Int)
+        initCluster(listOf(dataSourceFirstSchema, dataSourceSecondSchema))
         val cluster = Cluster(listOf(dataSourceFirstSchema, dataSourceSecondSchema), listOf(queue))
 
         // A table with the queue's name on the second node, but not a queue table. Kolbasa leaves it as is, and the

@@ -1,5 +1,6 @@
 package kolbasa.cluster
 
+import kolbasa.cluster.admin.initCluster
 import kolbasa.test.AbstractPostgreSQLTest
 import kolbasa.cluster.schema.ShardSchema
 import kolbasa.consumer.Message
@@ -29,6 +30,7 @@ class ClusterConsumerTest : AbstractPostgreSQLTest() {
 
     @BeforeEach
     fun before() {
+        initCluster(dataSources)
         dataSources.forEach { dataSource ->
             SchemaHelpers.createOrUpdateQueues(dataSource, queue)
         }

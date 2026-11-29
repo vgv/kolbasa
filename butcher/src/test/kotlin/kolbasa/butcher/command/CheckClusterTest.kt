@@ -3,7 +3,6 @@ package kolbasa.butcher.command
 import com.github.ajalt.clikt.core.subcommands
 import com.github.ajalt.clikt.testing.test
 import kolbasa.butcher.ButcherCli
-import kolbasa.cluster.Cluster
 import kolbasa.test.AbstractPostgreSQLTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -14,7 +13,7 @@ import java.io.File
 import javax.sql.DataSource
 
 /**
- * `check-cluster` with a real config file, on a cluster where no application has started yet and on one where it has
+ * `check-cluster` with a real config file, on a cluster that is not set up yet and on one that is
  */
 class CheckClusterTest : AbstractPostgreSQLTest() {
 
@@ -70,27 +69,17 @@ class CheckClusterTest : AbstractPostgreSQLTest() {
 
     @Test
     fun testShardMapCheckAlone() {
-        Cluster(listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema), emptyList()).updateTopology()
-        val (first, second, third) = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema).map { nodeIdOf(it) }
+        val initialized = ButcherCli().subcommands(InitCluster()).test("-c ${config().absolutePath} init-cluster --yes")
+        assertEquals(0, initialized.statusCode, initialized.output)
 
         val result = ButcherCli().subcommands(CheckCluster())
-            .test("-c ${config(first, second, third).absolutePath} check-cluster --checks=shard-map")
+            .test("-c ${config().absolutePath} check-cluster --checks=shard-map")
 
         assertEquals(0, result.statusCode, result.output)
         assertTrue(result.output.contains("Shard map: all 3 copies are the same"), result.output)
         assertFalse(result.output.contains("Shard balance"), result.output)
         assertTrue(result.output.trimEnd().endsWith("All checks passed."), result.output)
     }
-
-    private fun nodeIdOf(dataSource: DataSource): String =
-        dataSource.connection.use { connection ->
-            connection.createStatement().use { statement ->
-                statement.executeQuery("select id from q__node").use { resultSet ->
-                    resultSet.next()
-                    resultSet.getString(1)
-                }
-            }
-        }
 
     private fun hasTable(dataSource: DataSource, table: String): Boolean =
         dataSource.connection.use { connection ->
@@ -101,12 +90,12 @@ class CheckClusterTest : AbstractPostgreSQLTest() {
             }
         }
 
-    private fun config(publicId: String = "node-01", firstId: String = "node-02", secondId: String = "node-03"): File {
+    private fun config(): File {
         val file = File(tempDir, "cluster.conf")
         file.writeText(
-            configLine(publicId, "public") +
-                configLine(firstId, FIRST_SCHEMA_NAME) +
-                configLine(secondId, SECOND_SCHEMA_NAME)
+            configLine("node-01", "public") +
+                configLine("node-02", FIRST_SCHEMA_NAME) +
+                configLine("node-03", SECOND_SCHEMA_NAME)
         )
         return file
     }

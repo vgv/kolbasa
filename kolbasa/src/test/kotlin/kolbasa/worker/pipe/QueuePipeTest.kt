@@ -2,6 +2,7 @@ package kolbasa.worker.pipe
 
 import kolbasa.cluster.Cluster
 import kolbasa.cluster.ClusterProducer
+import kolbasa.cluster.admin.initCluster
 import kolbasa.consumer.ReceiveOptions
 import kolbasa.consumer.datasource.DatabaseConsumer
 import kolbasa.producer.PartialInsert
@@ -18,9 +19,11 @@ import kolbasa.queue.meta.FieldOption
 import kolbasa.queue.meta.MetaField
 import kolbasa.queue.meta.MetaValues
 import kolbasa.queue.meta.Metadata
+import kolbasa.schema.IdSchema
 import kolbasa.schema.SchemaHelpers
 import kolbasa.test.AbstractPostgreSQLTest
 import kolbasa.utils.JdbcHelpers.readInt
+import kolbasa.utils.JdbcHelpers.useStatement
 import kolbasa.worker.ProcessResult
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
@@ -418,6 +421,10 @@ class QueuePipeTest : AbstractPostgreSQLTest() {
     private val clusterNodes by lazy { listOf(dataSourceFirstSchema, dataSourceSecondSchema) }
 
     private fun clusterProducer(): ClusterProducer {
+        // The target queue of before() gave the first node an id. A cluster node gets its id from init-cluster, so it is
+        // dropped
+        toDataSource.useStatement { statement -> statement.execute("drop table ${IdSchema.NODE_TABLE_NAME}") }
+        initCluster(clusterNodes)
         clusterNodes.forEach { SchemaHelpers.createOrUpdateQueues(it, to) }
         val cluster = Cluster(clusterNodes, emptyList())
         cluster.updateTopology()
