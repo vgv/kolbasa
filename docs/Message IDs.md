@@ -50,16 +50,18 @@ The first row is bucket 0 (a standalone node, or node 0 of a cluster); the next 
 
 ## How buckets are assigned
 
-**Buckets are assigned automatically, once.** A node's bucket lives in its `q__node` table (the same internal table that holds
-the node's identity), and you never set it by hand. It is written when the node's `q__node` table is created, and it never
+**Buckets are assigned automatically, once.** A cluster node's bucket lives in its `q__node` table (the same internal table that
+holds the node's identity), and you never set it by hand. It is written when the node's `q__node` table is created, and it never
 changes after that:
 
-- **A standalone database** gets bucket `0`.
+- **A standalone database** has no `q__node` and uses bucket `0`. One used by an older kolbasa has a `q__node` with bucket `0`:
+  older versions created it along with the queues.
 - **A cluster node** gets its bucket when butcher sets it up (see [Butcher.md → Node ids](Butcher.md#node-ids)): the lowest
   bucket that no other node uses and that no message in the cluster has an id from. A removed node's messages live on in the
   other nodes with their ids, and keep its bucket taken while any of them is left.
-- **A node that already has a `q__node` table** keeps whatever bucket it was first given. A standalone database that joins a
-  cluster keeps bucket `0`.
+- **A node that already has a `q__node` table** keeps whatever bucket it was first given. A standalone database of an older
+  kolbasa that joins a cluster keeps bucket `0`. One without `q__node` gets its bucket like any new node: its own messages keep
+  bucket `0` taken.
 
 The application's `Cluster` gives no node a bucket and changes none: it refuses a node without an id, so every node of a
 cluster has been set up by butcher.

@@ -796,8 +796,10 @@ and that path is even faster.
 
 A few things happen automatically:
 
-- **System table.** A small internal table `q__node` is created and seeded with this node's identity — this is what bounds the
-  `id` range (see [Message IDs.md](Message%20IDs.md)). The `q__` prefix marks internal tables.
+- **The `id` range.** The ids of a queue table come from one range, the bucket of the database (see
+  [Message IDs.md](Message%20IDs.md)). A standalone database uses bucket `0`. A cluster node has its bucket in the internal table
+  `q__node`, written when the cluster is set up. Schema generation only reads it and creates no table of its own. The `q__`
+  prefix marks internal tables.
 - **Companion tables.** Enabling DLQ or archive on a queue expands the work to create those companion tables too; you only pass
   the *main* queues.
 - **Concurrent-safe index creation.** Indexes are created with `CREATE INDEX CONCURRENTLY`, so adding a meta-field to an existing

@@ -552,8 +552,8 @@ class ClusterTest : AbstractPostgreSQLTest() {
         // Both nodes come back, the second one with its failures. Nothing throws, and the topology is in use anyway
         val failed = cluster.updateTopology()
         assertTrue(cluster.isInitialized())
-        val first = requireNotNull(IdSchema.readNodeInfo(dataSourceFirstSchema)).id
-        val second = requireNotNull(IdSchema.readNodeInfo(dataSourceSecondSchema)).id
+        val first = requireNotNull(IdSchema.findNodeInfo(dataSourceFirstSchema)).id
+        val second = requireNotNull(IdSchema.findNodeInfo(dataSourceSecondSchema)).id
         assertEquals(setOf(first, second), failed.nodes.keys)
         assertEquals(setOf(second), failed.failedNodes.keys)
         assertEquals(failed.nodes.getValue(second).failedStatements, failed.failedStatements)

@@ -76,7 +76,7 @@ class ClusterProducerTest : AbstractPostgreSQLTest() {
     @Test
     fun testMessagesDistribution_SendOneMessageIfProducerNodeFailed() {
         // change producer node to 'unknown' for this dataSource
-        val node = requireNotNull(IdSchema.readNodeInfo(dataSource))
+        val node = requireNotNull(IdSchema.findNodeInfo(dataSource))
         val stringId: String = node.id.id
         findDataSourceWithInitializedShard(dataSources).useStatement { statement: Statement ->
             val sql = """

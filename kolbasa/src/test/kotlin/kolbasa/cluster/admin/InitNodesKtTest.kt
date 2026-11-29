@@ -174,10 +174,9 @@ class InitNodesKtTest : AbstractPostgreSQLTest() {
 
     @Test
     fun testPlanInitNodes_Node_With_Messages() {
-        // A database used without a cluster: its dead letter queue has a message, and its q__node is gone
+        // A database used without a cluster: its dead letter queue has a message, and there is no q__node
         SchemaHelpers.createOrUpdateQueues(dataSourceFirstSchema, QUEUE)
         DatabaseProducer(dataSourceFirstSchema).send(requireNotNull(QUEUE.deadLetterQueue), "dead").throwExceptionIfAny()
-        dropNodeTable(dataSourceFirstSchema)
 
         // Alone, it becomes a cluster of one node, and that is safe. Its messages keep bucket 0 taken, so it gets the next one
         val alone = ClusterAdmin(mapOf(NODE_02 to dataSourceFirstSchema)).planInitNodes()
@@ -194,7 +193,6 @@ class InitNodesKtTest : AbstractPostgreSQLTest() {
     fun testPlanInitNodes_Only_Queue_Tables_Hold_Messages() {
         // Queue tables without a message, and a table that has a row and only the name of a queue table
         SchemaHelpers.createOrUpdateQueues(dataSourceFirstSchema, QUEUE)
-        dropNodeTable(dataSourceFirstSchema)
         dataSourceFirstSchema.useStatement { statement ->
             statement.execute("create table q_orders(id bigint)")
             statement.execute("insert into q_orders(id) values (1)")
@@ -217,14 +215,9 @@ class InitNodesKtTest : AbstractPostgreSQLTest() {
         assertEquals(mapOf(WRONG_ID to NODE_01), exception.mismatches)
     }
 
-    // A standalone application creates q__node along with its queues
-    private fun dropNodeTable(dataSource: DataSource) {
-        dataSource.useStatement { statement -> statement.execute("drop table ${IdSchema.NODE_TABLE_NAME}") }
-    }
-
     // Both the id and the bucket: Node.equals compares the id only
     private fun assertNodeInfo(dataSource: DataSource, id: NodeId, bucket: Int) {
-        val node = IdSchema.readNodeInfo(dataSource)
+        val node = requireNotNull(IdSchema.findNodeInfo(dataSource))
         assertEquals(id, node.id)
         assertEquals(bucket, node.identifiersBucket)
     }

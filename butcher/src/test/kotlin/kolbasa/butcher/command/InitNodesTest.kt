@@ -60,10 +60,9 @@ class InitNodesTest : AbstractPostgreSQLTest() {
 
     @Test
     fun testNodeWithMessagesIsWarnedAbout() {
-        // A database used without a cluster: a queue with a message, and no q__node. The schema creates one, so it is dropped
+        // A database used without a cluster: a queue with a message, and no q__node
         SchemaHelpers.createOrUpdateQueues(dataSourceFirstSchema, QUEUE)
         DatabaseProducer(dataSourceFirstSchema).send(QUEUE, 1).throwExceptionIfAny()
-        execute(dataSourceFirstSchema, "drop table q__node")
 
         val result = run(answer = "n")
 

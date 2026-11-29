@@ -62,7 +62,7 @@ internal class SchemaExtractorTest : AbstractPostgreSQLTest() {
         // here we have to find objects (tables, indexes etc.) only from 'public' schema
         val tables = SchemaExtractor.extractRawSchema(dataSource)
 
-        assertEquals(2, tables.size, "Tables: ${tables.keys}")
+        assertEquals(1, tables.size, "Tables: ${tables.keys}")
 
         val testTable = requireNotNull(tables[testQueue.dbTableName]) {
             "Table not found, tables: ${tables.keys}"

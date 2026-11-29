@@ -125,7 +125,7 @@ class ClusterTopologyUpdaterTest : AbstractPostgreSQLTest() {
         ClusterTopologyUpdater(cluster, options(interval = Duration.ofMinutes(1)) { errors += it }).start()
 
         assertTrue(cluster.isInitialized())
-        val second = requireNotNull(IdSchema.readNodeInfo(dataSourceSecondSchema)).id
+        val second = requireNotNull(IdSchema.findNodeInfo(dataSourceSecondSchema)).id
         val error = errors.single() as TopologyUpdateError.SchemaFailed
         assertEquals(setOf(second), error.result.failedNodes.keys)
 

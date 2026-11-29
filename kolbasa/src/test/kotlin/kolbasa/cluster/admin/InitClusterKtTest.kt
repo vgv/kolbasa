@@ -10,7 +10,6 @@ import kolbasa.schema.Node
 import kolbasa.schema.NodeId
 import kolbasa.schema.SchemaHelpers
 import kolbasa.test.AbstractPostgreSQLTest
-import kolbasa.utils.JdbcHelpers.useStatement
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -80,7 +79,6 @@ class InitClusterKtTest : AbstractPostgreSQLTest() {
         // A database used without a cluster: a queue with a message, and no q__node
         SchemaHelpers.createOrUpdateQueues(dataSourceFirstSchema, QUEUE)
         DatabaseProducer(dataSourceFirstSchema).send(QUEUE, "message").throwExceptionIfAny()
-        dataSourceFirstSchema.useStatement { statement -> statement.execute("drop table ${IdSchema.NODE_TABLE_NAME}") }
 
         // Alone, it becomes a cluster of one node, and that is safe
         assertEquals(emptyList<NodeId>(), ClusterAdmin(mapOf(NODE_02 to dataSourceFirstSchema)).planInitCluster().unsafeNodes)

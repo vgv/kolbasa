@@ -77,10 +77,8 @@ object SchemaHelpers {
     fun generateCreateOrUpdateStatements(dataSource: DataSource, mainQueues: List<Queue<*>>): Map<Queue<*>, Schema> {
         checkAllQueuesAreMain(mainQueues)
 
-        // Init system tables
-        IdSchema.createAndInitIdTable(dataSource)
-        val node = IdSchema.readNodeInfo(dataSource)
-        val idRange = IdRange.generateRange(node.identifiersBucket)
+        // Only read: a cluster node has its bucket from the cluster setup, and a standalone database uses the first one
+        val idRange = IdRange.generateRange(IdSchema.readIdentifiersBucket(dataSource))
 
         // Expand queue list to include companion queues
         val allQueues = buildList {
@@ -124,9 +122,9 @@ object SchemaHelpers {
      * This is a convenient method that allows you to simply bring the table in the database to the current queue state,
      * making the correct data migration for each of the above cases
      *
-     * This method is heavily optimized for many queues at once. Whatever the number of queues, one call initializes
-     * the system tables, reads the existing database schema once and then applies the statements for all the queues
-     * together. Calling it once per queue repeats all of that fixed work for every single queue.
+     * This method is heavily optimized for many queues at once. Whatever the number of queues, one call reads the id
+     * range and the existing database schema once and then applies the statements for all the queues together.
+     * Calling it once per queue repeats all of that fixed work for every single queue.
      *
      * So update the schema for all your queues in one call whenever you can. One call for 10 000 queues is much,
      * much faster than 10 000 calls with one queue each.

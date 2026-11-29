@@ -304,8 +304,8 @@ the revision they were seeded with.
 
 (The `*_node` values shown are friendly labels; the real column holds each node's **node id**, kept in its `q__node` table. A
 node that butcher sets up gets the id from its config line (see [Butcher.md → Node ids](Butcher.md#node-ids)); a node of an
-older cluster, or a database that was standalone, has a random 16-character id. A row mid-migration looks different:
-`consumer_node` is null and `next_consumer_node` names the destination — see [Shard migration](#shard-migration).)
+older cluster, or a database used standalone by an older kolbasa, has a random 16-character id. A row mid-migration looks
+different: `consumer_node` is null and `next_consumer_node` names the destination — see [Shard migration](#shard-migration).)
 
 Every client process holds a **`Cluster`** object (`kolbasa.cluster.Cluster`) — it keeps a `DataSource` for every node and a
 cached snapshot of this table, which all the routing below consults. Three things are worth knowing about how that snapshot is
@@ -711,7 +711,7 @@ writes the `shard` column too. Their ids come from bucket `0`, see [Message IDs.
 the first node of a cluster, and new nodes join it the usual way. The order of the steps keeps every message readable:
 
 1. **Find the database's id.** Run `select id from q__node` on it.
-   - If the table is there, the database has an id already: a standalone application gives it a random one. Put that id on its
+   - If the table is there, the database has an id already: an older kolbasa gave it a random one. Put that id on its
      line of the butcher config. Or rename it first, with `update q__node set id = 'node-01'`: nothing refers to the id while the
      database has never been part of a cluster.
    - If there is no table, the database has no id yet. Put any id on its line, and `init-cluster` gives it that id.
