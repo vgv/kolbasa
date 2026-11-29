@@ -165,11 +165,11 @@ internal object ClusterHelpers {
     }
 
     /**
-     * Reads the shard map from every node and changes nothing, see [ShardCopies.readOnly]
+     * Reads the shard map from every node and changes nothing, see [ShardCopies.read]
      */
     fun readShards(nodes: SortedMap<Node, DataSource>): ShardMap {
         return reportFailure {
-            ShardCopies.readOnly(nodes)
+            ShardCopies.read(nodes)
         }
     }
 

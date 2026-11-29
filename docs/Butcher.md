@@ -202,7 +202,7 @@ butcher has ten commands. `butcher --help` lists them in five groups, and so doe
 | `check-cluster` | no | yes | seconds | anytime — diagnostics |
 | `init-cluster` | yes (only `q__node` of a new node, and `q__shard`) | yes — a cluster that is set up is left alone | seconds | a new cluster before the first application starts, or a new node before the application's `Cluster` sees it |
 | `init-nodes` | yes (only `q__node` of a new node) | yes — a node with an id is left alone | seconds | a new node, before the application's `Cluster` sees it |
-| `init-shards` | yes (only `q__shard`) | yes — a shard that has a row is left alone | seconds | a new cluster before the first application starts |
+| `init-shards` | yes (only `q__shard`) | yes — a shard that has a row is left alone | seconds | a new cluster before the first application starts, or shards that lost their row on every node |
 | `sync-shards` | yes (only `q__shard`) | yes — it writes only what is still missing | seconds | copies of the map that differ, with no application running |
 | `rebalance-cluster` | yes (whole rounds) | yes — it reads the plan again and does what is left | minutes to hours | to even out a cluster |
 | `drain-nodes` | yes (whole rounds) | yes — same | minutes to hours | to take nodes out of a cluster |
@@ -576,8 +576,9 @@ nodes take turns, so the map starts out even. This is how a new shard map is mad
 Every node gets a `q__shard` if it has none, and the new rows. The rows have the oldest revision there is, so any
 real row wins over them, see [Cluster architecture.md](Cluster%20architecture.md#cluster-topology). A shard that
 has a row on some node is left alone, and so are copies that differ: that is [`sync-shards`](#sync-shards).
-Applications fill the shards without a row on every topology update too, so the command is for a new cluster
-before the first application starts, or for rows lost on every node while no application runs.
+Applications don't do it: they refuse a map with a shard that has no row on any node, and their topology updates
+fail until the shard has one. So the command is for a new cluster before the first application starts, and for
+rows lost on every node.
 
 Before the question it prints how many shards every node gets:
 
@@ -607,13 +608,8 @@ Error: Shard(s) 700 have a node already. Initializing gives a node only to a sha
 node of a shard, migrate it
 ```
 
-Use the options on a cluster with no application running. An application gives the shards without a row a node
-on its next topology update, spread evenly. If it does that at the same moment as the command, its row can win.
-The command reads the rows back and names such shards:
-
-```
-Shard(s) 5 went to node-01: an application gave them a node at the same moment
-```
+Use the options when you know where the messages of such shards are: rows lost on every node in a cluster that
+works, for example. A shard whose messages are on `node-02` goes back to `node-02`.
 
 A node that holds messages gets a warning before the question, when the cluster has no shard map yet and has
 other nodes as well:
@@ -1114,7 +1110,7 @@ the fix:
 | table schemas differ between nodes | `move-data` found a table whose shape differs between nodes. | Resolve the drift first — run `check-cluster --checks=schema-consistency` to see exactly what differs, then re-run schema generation (start a `Cluster` against the lagging node) or restore the missing objects. Then re-run `move-data`. |
 | shards are already migrating | `rebalance-cluster` or `drain-nodes` on a cluster where something is mid-migration: an interrupted run of either, or a hand-driven migration in progress. The message counts the shards and names the nodes they are going to. | Finish that migration: `move-data` until it reports zero, then `finalize-migration`. Then run the command again; it picks up from the distribution it finds. `check-cluster --checks=migration-state` is the same information in advance. |
 | no shard map on any node | `check-cluster`, or a command that moves shards, on a cluster nobody has set up: a new cluster, or a config that points at the wrong databases. | Run `init-cluster`. If applications already work with this cluster, check first that the config points at the right databases. |
-| the shard map is not complete | A command that moves shards, on a cluster where a node has no `q__shard` or some shard has no row on any node: a new cluster no application has started yet, a new node no application has seen yet, or a table dropped by hand. The message names the nodes and counts the shards. | If some shard has no row on any node, run `init-shards`. If only a node lacks its `q__shard`, run `sync-shards`. Or start an application, and run the command again. `check-cluster --checks=shard-map` shows the same in advance. |
+| the shard map is not complete | A command that moves shards, on a cluster where a node has no `q__shard` or some shard has no row on any node: a new node set up with `init-nodes` alone, or rows or a table deleted by hand. The message names the nodes and counts the shards. | If some shard has no row on any node, run `init-shards`: applications refuse such a map too. If only a node lacks its `q__shard`, run `sync-shards`, or start an application: it creates the missing table. Then run the command again. `check-cluster --checks=shard-map` shows the same in advance. |
 | node is not a member of this cluster | `drain-nodes --nodes=X` where X is not a node id of the cluster. The message lists the ids that do exist. | Use an id from the config file. |
 | draining would leave the cluster without a node | `drain-nodes` naming every node of the cluster. Their shards would have nowhere to go. | Add a node and let it join first, or drop the queues instead of draining them. |
 

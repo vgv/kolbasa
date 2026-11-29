@@ -282,8 +282,9 @@ that changes nothing keeps the old revision.
 The revision is what keeps the copies in agreement: where two copies differ, the row with the later revision is the right one,
 see below.
 
-When kolbasa seeds a new shard map, every row gets the initial revision, `1970-01-01 00:00:00+00`: the very first one, before any
-change. A shard that kolbasa adds later, because no node had a row for it, gets the same initial revision.
+When butcher creates a new shard map (`init-cluster` or `init-shards`), every row gets the initial revision,
+`1970-01-01 00:00:00+00`: the very first one, before any change. A shard that `init-shards` adds later, because no node had a
+row for it, gets the same initial revision.
 
 **A snapshot, for concreteness.** In a healthy three-node cluster every shard is in the stable state — `producer_node` and
 `consumer_node` are equal and `next_consumer_node` is empty — with the 1024 shards scattered across the nodes:
@@ -302,9 +303,9 @@ Shard 1 was moved to node C after kolbasa seeded the table, so its revision is t
 the revision they were seeded with.
 
 (The `*_node` values shown are friendly labels; the real column holds each node's **node id**, kept in its `q__node` table. A
-node that butcher sets up gets the id from its config line (see [Butcher.md → Node ids](Butcher.md#node-ids)); a node that a
-`Cluster` sets up first gets a random 16-character id. A row mid-migration looks different: `consumer_node` is null and
-`next_consumer_node` names the destination — see [Shard migration](#shard-migration).)
+node that butcher sets up gets the id from its config line (see [Butcher.md → Node ids](Butcher.md#node-ids)); a node of an
+older cluster, or a database that was standalone, has a random 16-character id. A row mid-migration looks different:
+`consumer_node` is null and `next_consumer_node` names the destination — see [Shard migration](#shard-migration).)
 
 Every client process holds a **`Cluster`** object (`kolbasa.cluster.Cluster`) — it keeps a `DataSource` for every node and a
 cached snapshot of this table, which all the routing below consults. Three things are worth knowing about how that snapshot is
@@ -318,9 +319,9 @@ managed:
   another version of. A node without the table gets one. So a node that was down, restored from an old backup, or added a minute
   ago catches up by itself. If two copies have different rows with the same revision, the winning row gets a new revision, and
   every copy takes it.
-- **A new cluster gets its map the same way.** A shard that no node has goes to the node with the fewest shards, in a stable
-  state. Its row is written to the node with the smallest id. On a new cluster that is all 1024 shards: the nodes take turns in
-  the order of their ids, so the map starts out even. The next step copies the rows to the other nodes.
+- **A new cluster gets its map from butcher.** `init-cluster` gives every shard a node, in a stable state: the nodes take turns
+  in the order of their ids, so the map starts out even, and every node gets a copy. A client never makes a map: with no map,
+  or with a shard that no node has a row for, its refresh fails, see [Butcher.md → `init-shards`](Butcher.md#init-shards).
 - **A refresh is cheap when nothing has changed.** It takes an md5 of every copy, computed by the node, and reads the rows only
   of a node whose md5 differs from the map it already has. If a node's `q__shard` can't be read, the refresh fails: a failed
   read is never taken for a missing table.
@@ -344,8 +345,9 @@ update q__shard set producer_node = 'B', consumer_node = 'B', next_consumer_node
 The trigger gives the row a new revision, so the clients take it on their next refresh and copy it to the other nodes. There is
 nothing else to run. Two things to keep in mind:
 
-- **Change rows with `update` only.** A row deleted on one node comes back from the other copies, and a row deleted on all of
-  them goes to the node with the fewest shards. A row of a shard outside 0..1023 is never read.
+- **Change rows with `update` only.** A row deleted on one node comes back from the other copies. A row deleted on all of them
+  stops the refresh of every client, until `butcher init-shards` gives the shard a node again. A row of a shard outside
+  0..1023 is never read.
 - **An edit changes routing, not data.** The messages of shard 17 stay where they are. To move a shard that has messages, use the
   migration protocol, see [Shard migration](#shard-migration).
 

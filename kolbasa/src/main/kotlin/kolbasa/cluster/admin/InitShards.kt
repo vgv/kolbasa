@@ -65,7 +65,7 @@ internal fun initShards(
     ClusterHelpers.createShardTables(nodes)
     ClusterHelpers.fillShards(nodes, owners)
 
-    // Read back: an application may have given some of the shards a node at the same moment, and its row may have won
+    // Read back: the result is what the nodes hold, not what this call meant to write
     val mergedShards = ClusterHelpers.readShards(nodes).mergedShards
     val result = sortedMapOf<ShardId, NodeId>()
     for (shard in owners.keys) {

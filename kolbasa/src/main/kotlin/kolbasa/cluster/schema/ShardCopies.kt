@@ -16,7 +16,7 @@ internal class ShardMap(
      */
     val mergedShards: Map<ShardId, Shard>,
     /**
-     * What every node holds. After [ShardCopies.readOnly], only the nodes that have a shard table
+     * What every node holds, only the nodes that have a shard table
      */
     val copies: SortedMap<Node, Map<ShardId, Shard>>
 ) {
@@ -36,71 +36,31 @@ internal class ShardMap(
 internal object ShardCopies {
 
     /**
-     * Reads the copies on all [nodes] and merges them, see [ShardSchema.mergeShards].
-     *
-     * A node without a shard table gets one. The shards that no node has are spread evenly over the nodes, see
-     * [ShardSchema.spreadEvenly], and written to the node with the smallest id, with the initial revision, see
-     * [ShardSchema.INITIAL_REVISION]. An error names the node it came from.
+     * Reads the copies on all [nodes] and merges them, see [ShardSchema.mergeShards]. Changes nothing: a node without a
+     * shard table has no copy, and a shard that no node has is missing from the merged map. An error names the node it
+     * came from.
      *
      * [knownShards] is a map the caller already has, and [knownFingerprint] its md5: a node with the same md5 is not
-     * read. Pass an empty map and `null` if the caller has none.
+     * read. Without them, every copy is read.
      */
     fun read(
         nodes: SortedMap<Node, DataSource>,
-        knownShards: Map<ShardId, Shard>,
-        knownFingerprint: String?
+        knownShards: Map<ShardId, Shard> = emptyMap(),
+        knownFingerprint: String? = null
     ): ShardMap {
-        // What every node holds. A node with our md5 holds exactly our map, the others are read
-        val copies = nodes.mapValues { (node, dataSource) ->
-            onShardTable(node) {
-                // A new node gets an empty table here
-                ShardSchema.createOrUpdateShardTable(dataSource)
-
-                if (ShardSchema.readFingerprint(dataSource) == knownFingerprint) {
-                    knownShards
-                } else {
-                    ShardSchema.readShards(dataSource)
-                }
-            }
-        }.toSortedMap()
-
-        // For every shard the newest row of all copies. The database is the only source: our map only saves the reads
-        val shardMap = ShardMap(ShardSchema.mergeShards(copies), copies)
-
-        // Shards that no node has: a new cluster, or rows lost everywhere. They get owners spread evenly over the nodes,
-        // and their rows go to the node with the smallest id, with the initial revision, so a real row that turns up
-        // later wins over them
-        val shardsToFill = shardMap.shardsWithoutRow()
-        if (shardsToFill.isEmpty()) {
-            return shardMap
-        }
-
-        val owners = ShardSchema.spreadEvenly(nodes.keys.map { it.id }, shardMap.mergedShards.values, shardsToFill)
-        val (smallestNode, smallestDataSource) = nodes.entries.first()
-        copies[smallestNode] = onShardTable(smallestNode) {
-            ShardSchema.fillShardTable(smallestDataSource, owners)
-            // Another client may have filled them at the same moment: its rows are the ones in the table now
-            ShardSchema.readShards(smallestDataSource)
-        }
-
-        return ShardMap(ShardSchema.mergeShards(copies), copies)
-    }
-
-    /**
-     * Reads the copies on all [nodes] and merges them, and changes nothing: no table is created, and a shard that no node
-     * has is missing from the merged map. An error names the node it came from
-     */
-    fun readOnly(nodes: SortedMap<Node, DataSource>): ShardMap {
         val copies = sortedMapOf<Node, Map<ShardId, Shard>>()
 
         for ((node, dataSource) in nodes) {
             onShardTable(node) {
                 if (ShardSchema.shardTableExists(dataSource)) {
-                    copies[node] = ShardSchema.readShards(dataSource)
+                    // A node with our md5 holds exactly our map, the others are read
+                    val sameMap = knownFingerprint != null && ShardSchema.readFingerprint(dataSource) == knownFingerprint
+                    copies[node] = if (sameMap) knownShards else ShardSchema.readShards(dataSource)
                 }
             }
         }
 
+        // For every shard the newest row of all copies. The database is the only source: our map only saves the reads
         return ShardMap(ShardSchema.mergeShards(copies), copies)
     }
 

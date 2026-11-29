@@ -240,7 +240,8 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
     /**
      * Gives a node to every shard that has no row on any node: the node with the fewest shards at that moment, the
      * smallest id of them on a tie. On a cluster without a shard map that is every shard, spread evenly over the nodes,
-     * so this is how a new map is created.
+     * so this is how a new map is created. Applications don't do it: a [Cluster][kolbasa.cluster.Cluster] refuses a map
+     * with a shard that no node has a row for.
      *
      * Every node gets a shard table if it has none, and the new rows. They have the initial revision, so a real row wins
      * over them, even one that turns up later. A shard that has a row on some node stays as it is, and so do copies
@@ -266,11 +267,7 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
      * A shard that has a row on some node has a node already, and changing it is a migration, see [prepareMigration].
      * So if one of [shards] has a row, no shard gets a node.
      *
-     * Running applications give the shards without a row a node on their next topology update, spread evenly over the
-     * nodes. So this is for a cluster with no application running.
-     *
-     * @return the node of every shard this call gave one to, read back after the write. An application may have given a
-     * shard a node at the same moment and won: then that shard has another node than [target]
+     * @return the node of every shard this call gave one to, read back after the write
      * @throws ClusterOperationException.MoveToNonExistingNodeException if [target] is not a node of this cluster
      * @throws ClusterOperationException.ShardsAlreadyInitializedException if a shard of [shards] has a row on some node
      */

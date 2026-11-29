@@ -9,7 +9,6 @@ import com.github.ajalt.clikt.parameters.options.help
 import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.options.split
 import com.github.ajalt.clikt.parameters.types.int
-import com.github.ajalt.mordant.rendering.TextColors
 import com.github.ajalt.mordant.rendering.Widget
 import com.github.ajalt.mordant.table.verticalLayout
 import kolbasa.butcher.HelpSection
@@ -40,8 +39,7 @@ internal class InitShards : MutatingClusterCommand(name = "init-shards") {
 
     override fun help(context: Context) =
         "Give every shard that has no row on any node a node: the one with the fewest shards, or the --target node. On a " +
-            "new cluster that creates the shard map. Applications give such shards a node on every topology update, so " +
-            "this is for a cluster with no application running"
+            "new cluster that creates the shard map"
 
     override fun execute(): Widget {
         val target = target
@@ -76,28 +74,7 @@ internal class InitShards : MutatingClusterCommand(name = "init-shards") {
             shardsPerNode.forEach { (node, shards) ->
                 cell("${node.id}: got $shards shard(s)")
             }
-            if (target != null) {
-                lostShards(owners, target).forEach { (node, shards) ->
-                    cell(
-                        TextColors.yellow(
-                            "Shard(s) ${shards.joinToString(",") { it.id.toString() }} went to ${node.id}: an " +
-                                "application gave them a node at the same moment"
-                        )
-                    )
-                }
-            }
             cell(shardMapAfter.render())
         }
-    }
-
-    // The shards that another node got instead of the target, by that node
-    private fun lostShards(owners: Map<ShardId, NodeId>, target: NodeId): Map<NodeId, List<ShardId>> {
-        val result = sortedMapOf<NodeId, MutableList<ShardId>>()
-        for ((shard, node) in owners) {
-            if (node != target) {
-                result.getOrPut(node) { mutableListOf() } += shard
-            }
-        }
-        return result
     }
 }

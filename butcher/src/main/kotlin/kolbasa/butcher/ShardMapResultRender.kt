@@ -24,7 +24,7 @@ internal fun ShardMapResult.render(advice: Boolean = true): Widget = verticalLay
     if (isMissing) {
         cell(TextColors.yellow("Shard map: no shard map on any node yet"))
         if (advice) {
-            cell("An application creates it when it starts, and so does 'init-cluster'.")
+            cell("Create it with 'init-cluster': applications don't start without it.")
             cell("If applications already work with this cluster, check that the config points at the right databases.")
         }
     } else {
@@ -42,8 +42,8 @@ internal fun ShardMapResult.render(advice: Boolean = true): Widget = verticalLay
         if (shardsWithoutRow.isNotEmpty()) {
             cell("No row on any node: ${shardsWithoutRow.toText()}")
             if (advice) {
-                cell("Applications give these shards a node on their next topology update. With no application running,")
-                cell("use 'init-shards'.")
+                cell("Applications refuse such a map: their topology updates fail until these shards have a node.")
+                cell("Give them one with 'init-shards'.")
             }
         }
     }

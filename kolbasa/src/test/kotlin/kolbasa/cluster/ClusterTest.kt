@@ -198,43 +198,57 @@ class ClusterTest : AbstractPostgreSQLTest() {
     }
 
     @Test
-    fun testInitCluster_If_No_Shard_Table_At_All() {
+    fun testUpdateTopology_NoShardMap_NothingWritten() {
+        // The nodes have their ids, but nobody has made the shard map
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
         initNodes(dataSources)
+        val queue = Queue.of("test", PredefinedDataTypes.Int)
+        val cluster = Cluster(dataSources, listOf(queue))
 
-        val cluster = Cluster(dataSources, emptyList())
-        cluster.updateTopology()
+        val exception = assertThrows<IllegalStateException> {
+            cluster.updateTopology()
+        }
 
-        // A seeded map, every row with the initial revision, and every node holds a copy of it
-        val shards = cluster.getTopology().shards
-        assertEquals(ShardId.SHARD_COUNT, shards.size)
-        assertTrue(shards.values.all { it.revision == Instant.EPOCH })
-        assertEveryNodeHolds(dataSources, shards)
+        assertEquals("There is no shard map on any node. Initialize the cluster first", exception.message)
+        assertFalse(cluster.isInitialized())
+        // No node gets a shard table or the queue
+        dataSources.forEach { node ->
+            assertFalse(ShardSchema.shardTableExists(node))
+            assertFalse(hasQueueTable(node, queue))
+        }
     }
 
     @Test
-    fun testUpdateTopology_ShardsNoNodeHas_FilledOnTheSmallestNode() {
+    fun testUpdateTopology_ShardsNoNodeHas_NothingWritten() {
+        // Shards 5 and 6 are deleted on every node, and the third node has lost its table as well
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
-        val nodes = initNodes(dataSources)
-        val second = nodes.values.toList()[1]
+        initCluster(dataSources)
+        dataSources.forEach { node ->
+            node.useStatement { statement: Statement ->
+                statement.execute(
+                    "delete from ${ShardSchema.SHARD_TABLE_NAME} where ${ShardSchema.SHARD_COLUMN_NAME} in (5, 6)"
+                )
+            }
+        }
+        dataSourceSecondSchema.useStatement { statement: Statement ->
+            statement.execute("drop table ${ShardSchema.SHARD_TABLE_NAME}")
+        }
+        val queue = Queue.of("test", PredefinedDataTypes.Int)
+        val cluster = Cluster(dataSources, listOf(queue))
 
-        // An incomplete map on the second node, no map anywhere else
-        ShardSchema.createOrUpdateShardTable(second)
-        fillShardTableEvenly(second, nodes.keys.toList())
-        val before = ShardSchema.readShards(second)
-        val deleted = deleteRandomShards(second)
+        val exception = assertThrows<IllegalStateException> {
+            cluster.updateTopology()
+        }
 
-        val cluster = Cluster(dataSources, emptyList())
-        cluster.updateTopology()
-        val shards = cluster.getTopology().shards
-        assertEquals(ShardId.SHARD_COUNT, shards.size)
-
-        // The shards that were there kept their nodes: only the missing ones were filled
-        assertEquals(before - deleted, shards - deleted)
-
-        // The missing ones got the initial revision, and every node holds the whole map
-        assertTrue(shards.filterKeys { it in deleted }.values.all { it.revision == Instant.EPOCH })
-        assertEveryNodeHolds(dataSources, shards)
+        assertEquals(
+            "The shard map is not complete: 2 of 1024 shards have no row on any node. Check the cluster",
+            exception.message
+        )
+        // Nobody gives the shards a node, the third node gets no copy, and no node gets the queue
+        assertEquals(ShardId.SHARD_COUNT - 2, ShardSchema.readShards(dataSource).size)
+        assertEquals(ShardId.SHARD_COUNT - 2, ShardSchema.readShards(dataSourceFirstSchema).size)
+        assertFalse(ShardSchema.shardTableExists(dataSourceSecondSchema))
+        dataSources.forEach { node -> assertFalse(hasQueueTable(node, queue)) }
     }
 
     @Test
@@ -307,7 +321,7 @@ class ClusterTest : AbstractPostgreSQLTest() {
         val nodes = initNodes(dataSources)
         val second = nodes.values.toList()[1]
 
-        // The map on one node only, as kolbasa kept it before every node had a copy
+        // The map on one node only, as kolbasa 0.240.0 kept it
         ShardSchema.createOrUpdateShardTable(second)
         fillShardTableEvenly(second, nodes.keys.toList())
         val map = ShardSchema.readShards(second)
@@ -460,7 +474,11 @@ class ClusterTest : AbstractPostgreSQLTest() {
     fun testUpdateTopology_ShardTableCreatedAtTheSameMoment_SecondTryFindsIt() {
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
         val nodes = initNodes(dataSources)
-        val first = nodes.values.first()
+        val (first, second, _) = nodes.values.toList()
+
+        // The map on the second node only, as kolbasa 0.240.0 kept it, so the other nodes get their copies now
+        ShardSchema.createOrUpdateShardTable(second)
+        fillShardTableEvenly(second, nodes.keys.toList())
 
         // Another client is creating the table on the first node right now and hasn't committed yet
         first.connection.use { otherClient ->
@@ -477,8 +495,8 @@ class ClusterTest : AbstractPostgreSQLTest() {
             otherClient.commit()
 
             update.get(30, TimeUnit.SECONDS)
-            assertEquals(ShardId.SHARD_COUNT, cluster.getTopology().shards.size)
-            assertEquals(ShardSchema.readShards(first), cluster.getTopology().shards)
+            assertEquals(ShardSchema.readShards(second), cluster.getTopology().shards)
+            assertEveryNodeHolds(dataSources, cluster.getTopology().shards)
         }
     }
 
