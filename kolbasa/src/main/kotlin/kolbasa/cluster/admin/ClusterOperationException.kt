@@ -51,7 +51,9 @@ sealed class ClusterOperationException(override val message: String) : RuntimeEx
                 "Node(s) without a shard table: ${nodesWithoutTable.sorted().joinToString(separator = ", ") { it.id }}. "
             }) +
             (if (shardsWithoutRow.isEmpty()) "" else "Shards without a row on any node: ${shardsWithoutRow.size}. ") +
-            "Create or repair the shard map first, or start an application: it does the same"
+            // Initializing the shards gives every node a table as well
+            (if (shardsWithoutRow.isEmpty()) "Sync the shards first" else "Initialize the shards first") +
+            ", or start an application: it does the same"
     )
 
     class DrainUnknownNodeException(
@@ -73,18 +75,46 @@ sealed class ClusterOperationException(override val message: String) : RuntimeEx
         val tableName: String
     ) : ClusterOperationException(
         "Table '$tableName' has different schemas on different nodes of the cluster. Moving data between " +
-            "nodes requires identical schemas, so fix the divergence first – 'check' reports it in detail"
+            "nodes requires identical schemas, so fix the divergence first – the schema consistency check reports it " +
+                "in detail"
     )
 
     class NodeIdMismatchException(
         val mismatches: Map<NodeId, NodeId>,
-        val nodesWithoutId: List<NodeId>
+        val nodesWithEmptyTable: List<NodeId>
     ) : ClusterOperationException(
         "Node ids don't match:\n" +
             (mismatches.toSortedMap().map { (expected, actual) -> "  ${expected.id}: this node's id is ${actual.id}" } +
-                nodesWithoutId.sorted().map { expected ->
+                nodesWithEmptyTable.sorted().map { expected ->
                     "  ${expected.id}: ${IdSchema.NODE_TABLE_NAME} has no active row. If the node holds no data yet, " +
                         "drop ${IdSchema.NODE_TABLE_NAME} and run again. Otherwise, restore the row by hand"
                 }).joinToString(separator = "\n")
+    )
+
+    class NodesUnreachableException(
+        val nodes: List<NodeId>,
+        message: String
+    ) : ClusterOperationException(message)
+
+    class NoFreeBucketException : ClusterOperationException(
+        "There is no bucket left for a new node: every one is used by a node, or by messages with ids from it"
+    )
+
+    class NodesNotInitializedException(
+        val nodes: List<NodeId>
+    ) : ClusterOperationException(
+        "Node(s) ${nodes.sorted().joinToString(separator = ", ") { it.id }} have no id yet: there is no " +
+            "${IdSchema.NODE_TABLE_NAME} table on them. Initialize the cluster first"
+    )
+
+    class ShardsNotInitializedException : ClusterOperationException(
+        "There is no shard map on any node. Initialize the cluster first"
+    )
+
+    class ShardsAlreadyInitializedException(
+        val shards: List<ShardId>
+    ) : ClusterOperationException(
+        "Shard(s) ${shards.sorted().joinToString(separator = ", ") { it.id.toString() }} have a node already. " +
+            "Initializing gives a node only to a shard that has none: to change the node of a shard, migrate it"
     )
 }

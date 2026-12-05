@@ -2,7 +2,6 @@ package kolbasa.cluster.admin
 
 import kolbasa.test.AbstractPostgreSQLTest
 import kolbasa.cluster.Cluster
-import kolbasa.cluster.ClusterHelper
 import kolbasa.cluster.Shard
 import kolbasa.cluster.schema.ShardSchema
 import kolbasa.producer.ShardId
@@ -24,8 +23,8 @@ class PrepareKtTest : AbstractPostgreSQLTest() {
     fun testPrepare_Success() {
         // PREPARE everything
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
-        val nodes = ClusterHelper.readNodes(dataSources)
-        createOrRepairShardMap(dataSources)
+        val nodes = ClusterHelpers.readOrCreateNodes(dataSources)
+        ClusterAdmin(nodesById(dataSources)).initShards()
         val shards = ShardSchema.readShards(dataSource)
 
         val sourceNode = nodes.keys.random()
@@ -39,7 +38,7 @@ class PrepareKtTest : AbstractPostgreSQLTest() {
             .sorted()
 
         // RUN
-        prepare(dataSources, targetNode.id, shardsToMove, ProgressCallback.Ignore)
+        prepare(nodesById(dataSources), targetNode.id, shardsToMove, ProgressCallback.Ignore)
 
         // CHECK
         // first, check the table content
@@ -78,8 +77,8 @@ class PrepareKtTest : AbstractPostgreSQLTest() {
     fun testPrepare_TargetNodeDoesNotExist() {
         // PREPARE everything
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
-        val nodes = ClusterHelper.readNodes(dataSources)
-        createOrRepairShardMap(dataSources)
+        val nodes = ClusterHelpers.readOrCreateNodes(dataSources)
+        ClusterAdmin(nodesById(dataSources)).initShards()
 
         val targetNode = NodeId("this-node-identifier-does-not-exist-${System.nanoTime()}")
 
@@ -88,7 +87,7 @@ class PrepareKtTest : AbstractPostgreSQLTest() {
 
         // RUN
         val exception = assertThrows<ClusterOperationException.MoveToNonExistingNodeException> {
-            prepare(dataSources, targetNode, shardsToMove, ProgressCallback.Ignore)
+            prepare(nodesById(dataSources), targetNode, shardsToMove, ProgressCallback.Ignore)
         }
 
         // CHECK
@@ -101,8 +100,8 @@ class PrepareKtTest : AbstractPostgreSQLTest() {
     fun testPrepare_MoveShardToTheSameNode() {
         // PREPARE everything
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
-        val nodes = ClusterHelper.readNodes(dataSources)
-        createOrRepairShardMap(dataSources)
+        val nodes = ClusterHelpers.readOrCreateNodes(dataSources)
+        ClusterAdmin(nodesById(dataSources)).initShards()
         val shards = ShardSchema.readShards(dataSource)
 
         val sourceNode = nodes.keys.random()
@@ -117,7 +116,7 @@ class PrepareKtTest : AbstractPostgreSQLTest() {
 
         // RUN
         val exception = assertThrows<ClusterOperationException.MoveToTheSameShardException> {
-            prepare(dataSources, targetNode.id, shardsToMove, ProgressCallback.Ignore)
+            prepare(nodesById(dataSources), targetNode.id, shardsToMove, ProgressCallback.Ignore)
         }
 
         // CHECK
@@ -129,10 +128,10 @@ class PrepareKtTest : AbstractPostgreSQLTest() {
     @Test
     fun testPrepareAndFinalize_WriteTheirRowsToEveryNode_AndNothingElse() {
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
-        val nodes = ClusterHelper.readNodes(dataSources)
+        val nodes = ClusterHelpers.readOrCreateNodes(dataSources)
         val (first, second, third) = nodes.values.toList()
         val targetNode = nodes.keys.last().id
-        createOrRepairShardMap(dataSources)
+        ClusterAdmin(nodesById(dataSources)).initShards()
 
         // The copies differ: an edit with a revision far ahead of every clock that only the first node has, a shard that the
         // second node lacks, and a row of the third node with the same revision and other nodes
@@ -150,7 +149,7 @@ class PrepareKtTest : AbstractPostgreSQLTest() {
             .take(10)
 
         // PREPARE, one of the shards twice
-        prepare(dataSources, targetNode, shardsToMove + shardsToMove.first(), ProgressCallback.Ignore)
+        prepare(nodesById(dataSources), targetNode, shardsToMove + shardsToMove.first(), ProgressCallback.Ignore)
         dataSources.forEach { dataSource ->
             val prepared = ShardSchema.readShards(dataSource)
             shardsToMove.forEach { shard ->
@@ -161,7 +160,7 @@ class PrepareKtTest : AbstractPostgreSQLTest() {
         }
 
         // FINALIZE
-        finalize(dataSources, ProgressCallback.Ignore)
+        finalize(nodesById(dataSources), ProgressCallback.Ignore)
         dataSources.forEach { dataSource ->
             val finalized = ShardSchema.readShards(dataSource)
             shardsToMove.forEach { shard ->
@@ -175,7 +174,7 @@ class PrepareKtTest : AbstractPostgreSQLTest() {
     @Test
     fun testPrepare_HandEditOnAnotherNode_IsSeen() {
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
-        val nodes = ClusterHelper.readNodes(dataSources)
+        val nodes = ClusterHelpers.readOrCreateNodes(dataSources)
         val (first, _, third) = nodes.values.toList()
         val targetNode = nodes.keys.last().id
         Cluster(dataSources, emptyList()).updateTopology()
@@ -186,7 +185,7 @@ class PrepareKtTest : AbstractPostgreSQLTest() {
 
         // The first node doesn't have the edit, but butcher knows that the shard is on the target already
         val exception = assertThrows<ClusterOperationException.MoveToTheSameShardException> {
-            prepare(dataSources, targetNode, listOf(shard), ProgressCallback.Ignore)
+            prepare(nodesById(dataSources), targetNode, listOf(shard), ProgressCallback.Ignore)
         }
         assertEquals(shard, exception.shard)
     }
@@ -194,7 +193,7 @@ class PrepareKtTest : AbstractPostgreSQLTest() {
     @Test
     fun testPrepare_NodeRejectsRows_OtherNodesGetThem() {
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
-        val nodes = ClusterHelper.readNodes(dataSources)
+        val nodes = ClusterHelpers.readOrCreateNodes(dataSources)
         val (first, middle, last) = nodes.values.toList()
         val middleNode = nodes.keys.toList()[1]
         val targetNode = nodes.keys.last().id
@@ -205,12 +204,12 @@ class PrepareKtTest : AbstractPostgreSQLTest() {
 
         val shard = requireNotNull(ShardSchema.readShards(first).values.find { it.consumerNode != targetNode }).shard
         val exception = assertThrows<ClusterOperationException.ExecutionException> {
-            prepare(dataSources, targetNode, listOf(shard), ProgressCallback.Ignore)
+            prepare(nodesById(dataSources), targetNode, listOf(shard), ProgressCallback.Ignore)
         }
         assertTrue("on node ${middleNode.id.id}" in exception.message, exception.message)
         assertTrue("The node takes no rows" in exception.message, exception.message)
         assertTrue("it is in effect" in exception.message, exception.message)
-        assertTrue("repair the shard map" in exception.message, exception.message)
+        assertTrue("sync the shards" in exception.message, exception.message)
 
         // The nodes before and after the failed one have the change
         val prepared = requireNotNull(ShardSchema.readShards(first)[shard])
@@ -221,15 +220,15 @@ class PrepareKtTest : AbstractPostgreSQLTest() {
     @Test
     fun testPrepare_NoNodeTakesRows_NothingChanged() {
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
-        val nodes = ClusterHelper.readNodes(dataSources)
+        val nodes = ClusterHelpers.readOrCreateNodes(dataSources)
         val targetNode = nodes.keys.last().id
-        createOrRepairShardMap(dataSources)
+        ClusterAdmin(nodesById(dataSources)).initShards()
         val map = ShardSchema.readShards(dataSource)
         dataSources.forEach { rejectRows(it) }
 
         val shard = requireNotNull(map.values.find { it.consumerNode != targetNode }).shard
         val exception = assertThrows<ClusterOperationException.ExecutionException> {
-            prepare(dataSources, targetNode, listOf(shard), ProgressCallback.Ignore)
+            prepare(nodesById(dataSources), targetNode, listOf(shard), ProgressCallback.Ignore)
         }
 
         // Every failed node is named

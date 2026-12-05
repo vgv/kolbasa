@@ -41,7 +41,7 @@ exactly as they would for a local jar. The full invocation — mount the current
 
 ```sh
 docker run --rm -v "$(pwd)":/work -w /work \
-  ghcr.io/vgv/butcher:latest check-cluster cluster.conf
+  ghcr.io/vgv/butcher:latest -c cluster.conf check-cluster
 ```
 
 For **migrations** (anything that writes — prepare, move, finalize), pin a version instead of `:latest`. A
@@ -51,7 +51,7 @@ it's exactly the "it worked yesterday" failure mode you don't want mid-migration
 
 ```sh
 docker run --rm -v "$(pwd)":/work -w /work \
-  ghcr.io/vgv/butcher:1.2.3 prepare-migration --target=node-03 --shards=0,1,2 cluster.conf
+  ghcr.io/vgv/butcher:1.2.3 -c cluster.conf prepare-migration --target=node-03 --shards=0,1,2
 ```
 
 That `docker run …` prefix is a lot to type every time, so wrap it in a small script on your `PATH` that
@@ -69,7 +69,7 @@ exec docker run --rm -v "$(pwd)":/work -w /work \
 chmod +x /usr/local/bin/butcher
 ```
 
-After that, `butcher check-cluster cluster.conf` and friends just work — exactly the form used everywhere in
+After that, `butcher -c cluster.conf check-cluster` and friends just work — exactly the form used everywhere in
 this guide.
 
 ### Fat jar (no Docker)
@@ -78,7 +78,7 @@ Download `butcher.jar` from the [latest release](https://github.com/vgv/kolbasa/
 with a JRE 17+:
 
 ```sh
-java -jar butcher.jar check-cluster cluster.conf
+java -jar butcher.jar -c cluster.conf check-cluster
 ```
 
 Everywhere this guide writes `butcher <command>`, the jar equivalent is `java -jar butcher.jar <command>`.
@@ -97,8 +97,9 @@ This prints the build version, so you can confirm which butcher you're running b
 
 ## The cluster config file
 
-Every command takes one or more **config files** describing the cluster's nodes. The format is a plain text
-file, one node per line:
+Every command needs one or more **config files** describing the cluster's nodes. Each is given with `-c` (or
+`--config`), **before** the command: `butcher -c cluster.conf check-cluster`. The format is a plain text file,
+one node per line:
 
 ```
 <node-id>  host=<host> port=<port> user=<user> password=<pwd> dbname=<db> [schema=<schema>]
@@ -136,11 +137,13 @@ Other rules:
 Every node has an id of its own. kolbasa keeps it in the node's `q__node` table, and it never changes. The id
 on a line must be that id.
 
-Every command checks this before it does anything else. If a line names a node wrongly, the command stops and
-changes nothing. The error shows the node's real id next to each wrong line.
+Every command checks this before it does anything else. If a node has another id than its line, the command
+stops and changes nothing. The error shows the node's real id next to each wrong line.
 
-A node with no id yet gets the one from its line. That is how a new node joins: add its line, then run
-`check-cluster`. It prints `Initialized node <id>`.
+[`init-cluster`](#init-cluster) gives a node with no id yet the one from its line, and so does
+[`init-nodes`](#init-nodes). That is how a new node joins: add its line, then run `init-cluster`. It prints
+`Initialized node <id>`, and gives the node its copy of the shard map. Every other command refuses a node
+without an id.
 
 Do this **before** the application's `Cluster` sees the new node. `Cluster` gives a node with no id a random
 one, and then the line no longer matches.
@@ -150,8 +153,8 @@ run `check-cluster` with any ids and read the error.
 
 ### Multiple files merge by node id
 
-You can pass several config files; butcher **merges them by node id** (union of keys, and on a key collision
-the later file wins). The intended use is splitting **topology** from **secrets**:
+You can pass several config files, each with its own `-c`; butcher **merges them by node id** (union of keys,
+and on a key collision the later file wins). The intended use is splitting **topology** from **secrets**:
 
 `topology.conf` (commit to your repo):
 
@@ -168,16 +171,58 @@ node-02  user=app password=s3cr3t-02
 ```
 
 ```sh
-butcher check-cluster topology.conf secrets.conf
+butcher -c topology.conf -c secrets.conf check-cluster
+```
+
+A shell alias saves typing them every time:
+
+```sh
+alias orders-butcher='butcher -c topology.conf -c secrets.conf'
+orders-butcher check-cluster
 ```
 
 ## The commands
 
-butcher has seven commands. One reads the cluster and reports; it changes nothing but a new node's id. Five
-move shards, on two levels. Three are the single steps of the migration protocol, run in order. Two are
-**high-level**: those same three steps in a loop, over a plan butcher works out itself. The seventh,
-`create-or-repair-shard-map`, moves nothing: it creates the shard map of a new cluster, or brings the copies of
-the map on the nodes up to date.
+butcher has ten commands. `butcher --help` lists them in five groups, and so does this guide:
+
+- **Diagnostics.** `check-cluster` reads the cluster and reports. It changes nothing.
+- **Setup.** `init-cluster` sets up a new cluster, or a new node of one, with one question: it is `init-nodes`,
+  `init-shards` and `sync-shards` in a row. `init-nodes` gives the new nodes their ids. `init-shards` gives a
+  node to every shard that has none, and on a new cluster that creates the shard map. None of them moves
+  anything.
+- **Maintenance.** `sync-shards` brings the copies of the shard map on the nodes up to date. It moves nothing
+  either.
+- **Moving shards.** `rebalance-cluster` evens the shards out, `drain-nodes` empties nodes before they leave.
+  These are the **high-level** commands: a loop over the three below, over a plan butcher works out itself.
+- **Moving shards, step by step.** `prepare-migration`, `move-data` and `finalize-migration`: the single steps
+  of a migration, run in order. These are the **low-level** commands.
+
+| Command | Writes? | Safe to re-run? | Typical duration | When |
+|---|---|---|---|---|
+| `check-cluster` | no | yes | seconds | anytime — diagnostics |
+| `init-cluster` | yes (only `q__node` of a new node, and `q__shard`) | yes — a cluster that is set up is left alone | seconds | a new cluster before the first application starts, or a new node before the application's `Cluster` sees it |
+| `init-nodes` | yes (only `q__node` of a new node) | yes — a node with an id is left alone | seconds | a new node, before the application's `Cluster` sees it |
+| `init-shards` | yes (only `q__shard`) | yes — a shard that has a row is left alone | seconds | a new cluster before the first application starts |
+| `sync-shards` | yes (only `q__shard`) | yes — it writes only what is still missing | seconds | copies of the map that differ, with no application running |
+| `rebalance-cluster` | yes (whole rounds) | yes — it reads the plan again and does what is left | minutes to hours | to even out a cluster |
+| `drain-nodes` | yes (whole rounds) | yes — same | minutes to hours | to take nodes out of a cluster |
+| `prepare-migration` | yes (only `q__shard`) | yes — re-run is a no-op if state is already set | seconds | start of a migration driven by hand |
+| `move-data` | yes (source + target rows) | yes — `INSERT ... ON CONFLICT DO NOTHING`, deletes only rows it just copied | minutes to hours | after prepare, before finalize |
+| `finalize-migration` | yes (only `q__shard`) | yes | seconds | once the data is fully moved |
+
+**The five commands that move shards need a complete shard map.** Every node must have its `q__shard`
+table, and every shard must have a row in at least one of them. Otherwise they refuse before they change
+anything. With no shard map on any node the refusal is `There is no shard map on any node. Initialize the
+cluster first`, and with gaps in the map it is `The shard map is not complete …`. A copy that lags behind the
+others is fine: the newest rows are known from the other copies, see
+[Cluster architecture.md](Cluster%20architecture.md#cluster-topology).
+
+**A high-level command can do nothing the low-level ones cannot.** It works out the same plan that
+`check-cluster --checks=shard-balance` reports. Then it takes a batch of shards off the plan and runs 
+prepare → move → finalize on them. Then it works the plan out again and takes the next batch, until there is nothing 
+left to move. That is all of it: no new operation on the data, no state of its own, nothing to clean up afterwards.
+
+How the high-level commands are built:
 
 ```
                         ┌────────────────┐
@@ -200,38 +245,17 @@ the map on the nodes up to date.
                                safe to re-run      point of no return
 ```
 
-| Command | Writes? | Safe to re-run? | Typical duration | When |
-|---|---|---|---|---|
-| `check-cluster` | only a new node's id | yes | seconds | anytime — diagnostics |
-| `rebalance-cluster` | yes (whole rounds) | yes — it reads the plan again and does what is left | minutes to hours | to even out a cluster |
-| `drain-nodes` | yes (whole rounds) | yes — same | minutes to hours | to take nodes out of a cluster |
-| `prepare-migration` | yes (only `q__shard`) | yes — re-run is a no-op if state is already set | seconds | start of a migration driven by hand |
-| `move-data` | yes (source + target rows) | yes — `INSERT ... ON CONFLICT DO NOTHING`, deletes only rows it just copied | minutes to hours | after prepare, before finalize |
-| `finalize-migration` | yes (only `q__shard`) | yes | seconds | once the data is fully moved |
-| `create-or-repair-shard-map` | yes (only `q__shard`) | yes — it writes only what is still missing | seconds | a new cluster before the first application starts, or copies of the map that differ |
-
-**The five commands that move shards need a complete shard map.** Every node must have its `q__shard`
-table, and every shard must have a row in at least one of them. Otherwise they refuse before they change
-anything, with `The shard map is not complete …`. A copy that lags behind the others is fine: the newest rows
-are known from the other copies, see
-[Cluster architecture.md](Cluster%20architecture.md#cluster-topology).
-
-**A high-level command can do nothing the low-level ones cannot.** It works out the same plan that
-`check-cluster --checks=shard-balance` reports. Then it takes a batch of shards off the plan and runs 
-prepare → move → finalize on them. Then it works the plan out again and takes the next batch, until there is nothing 
-left to move. That is all of it: no new operation on the data, no state of its own, nothing to clean up afterwards.
-
-Two things make it worth using anyway. The plan for a big cluster is hundreds of shards long, which is a
-long evening of copying flags by hand. And every round reads the plan afresh, so the loop never works from
-a stale picture of the cluster.
+Two things make a high-level command worth using anyway. The plan for a big cluster is hundreds of shards
+long, which is a long evening of copying flags by hand. And every round reads the plan afresh, so the loop never
+works from a stale picture of the cluster.
 
 Use the low-level commands for what the high-level ones deliberately do not do: choosing the shards
 yourself, restricting which tables move (`move-data --include-tables`), stopping between rounds for hours,
 or finishing a migration somebody else started.
 
 Run `butcher <command> --help` to see that command's built-in help, or `butcher --help` for the list of
-commands, grouped the same three ways. `butcher` with no arguments prints that list and exits `0`: it is a
-question, not a failure.
+commands, grouped by what they are for, and for `-c` and the config file format. Neither needs `-c`. `butcher`
+with no arguments prints that list and exits `0`: it is a question, not a failure.
 
 > **Confirmation.** Every command that writes anything asks before it does, describing what is about to
 > happen. `--yes` (or `-y`) skips the question. With no terminal to read an answer from — a pipe, a CI job —
@@ -244,25 +268,25 @@ question, not a failure.
 > **Outcome and exit code.** Success ends with a green **"Completed successfully."** and exit `0`. Any
 > failure prints `Error: <what went wrong>` (a usage error also prints the command's usage) and exits `1`.
 > That holds for every failure, including the migration-specific ones — nothing reports itself as a stack
-> trace.
+> trace. `check-cluster` has a third outcome: it ran and found something. It ends with a summary line of its
+> own and exits `2` then, see [`check-cluster`](#check-cluster).
 
 ## Command reference
 
 ### `check-cluster`
 
 ```
-butcher check-cluster [--checks=<check,check,...>] <config-file>...
+butcher -c <file> check-cluster [--checks=<check,check,...>]
 ```
 
-Inspection of the cluster. Safe to run at any time. It changes nothing, except that a node with no id yet gets
-the one from its line (see [Node ids](#node-ids)). It is the one command that has no `--yes` to forget. If
-`--checks` is omitted, every check runs; name several to run just those.
+Inspection of the cluster. Safe to run at any time, it changes nothing. It is the one command that has no
+`--yes` to forget. If `--checks` is omitted, every check runs; name several to run just those.
 
 Like every command, it starts by confirming it can connect to **every** node in the config: one `select 1`
-per node, before anything else happens. If any node is unreachable it stops and tells you which ones, and
-what the driver said about each.
+per node, before anything else happens. If any node is unreachable it stops and names each one by its id, with
+the reason: the connection pool's own words first, and what the driver said under them.
 
-Then, again like every command, it checks that every node is the node its line names.
+Then, again like every command, it checks that every node has the id on its line (see [Node ids](#node-ids)).
 
 The available checks:
 
@@ -270,15 +294,28 @@ The available checks:
 |---|---|
 | `shard-balance` | How the 1024 shards are spread across nodes, and a **proposed** minimum-movement rebalance if they are uneven. "Uneven" means by shard **count**: butcher does not look at how much data or traffic a shard carries. Proposes only — it does not move anything. |
 | `schema-consistency` | Whether every kolbasa table exists on every node with the same shape (columns + indexes + identity *presence*). The per-node identity *value range* is meant to differ, so it is not compared. |
-| `find-orphans` | Companion `_dlq` / `_arc` tables whose main queue table is missing on the same node. |
+| `orphan-tables` | Companion `_dlq` / `_arc` tables whose main queue table is missing on the same node. |
 | `migration-state` | Which shards are currently mid-migration (between `prepare` and `finalize`), grouped by destination node. |
 | `shard-map` | How the copies of the shard map on the nodes differ from the newest rows: rows a copy lacks, older rows, rows with the same revision and other nodes, a node with no `q__shard` at all. Also shards that have no row on any node, rows of shard numbers outside `0..1023`, and shards given to a node that is not in the config. |
 
 Omitting `--checks` runs all of them, which is the default.
 
-A cluster that no application has started yet has no shard map. `check-cluster` still runs: it gives the
-nodes their ids and reports that there is no map. `create-or-repair-shard-map` creates it, and so does the
-first application that starts.
+The report ends with one line that sums it up: `All checks passed.` in green, or, in yellow, the checks that
+found something: `2 of 5 check(s) found something: shard-balance, shard-map.` The exit code says the same, so a
+cron job or a CI step can act on it without reading the text:
+
+| Exit code | Meaning |
+|---|---|
+| `0` | Every check passed. |
+| `1` | The checks could not run: bad input, a node that can't be reached, ids that don't match, a node without an id, no shard map on any node. |
+| `2` | The checks ran, and at least one found something. |
+
+A check finds something whenever its first line is yellow. That includes states that are normal for a while:
+copies of the shard map right after a change, shards in the middle of a migration, a new node that owns nothing
+yet. To watch only what matters to you, name the checks: `check-cluster --checks=schema-consistency,orphan-tables`.
+
+A new cluster has neither node ids nor a shard map, and `check-cluster` refuses it with exit code `1`, whichever
+checks you name: there is nothing to check yet. [`init-cluster`](#init-cluster) sets it up.
 
 The concepts behind each check — what "balanced" means, why schemas must match, what an orphan is — are
 explained in [Cluster architecture.md](Cluster%20architecture.md#schema-consistency). This guide focuses on
@@ -287,7 +324,7 @@ reading the output, shown under [Worked examples](#worked-examples).
 ### `rebalance-cluster`
 
 ```
-butcher rebalance-cluster [--shards-per-round=<n>] [--yes] <config-file>...
+butcher -c <file> rebalance-cluster [--shards-per-round=<n>] [--yes]
 ```
 
 Carries out the `shard-balance` plan. While the plan has anything in it: prepare a batch of at most
@@ -323,7 +360,7 @@ carry very different amounts of data, look at the real numbers first and choose 
 ### `drain-nodes`
 
 ```
-butcher drain-nodes --nodes=<node-id,node-id,...> [--shards-per-round=<n>] [--yes] <config-file>...
+butcher -c <file> drain-nodes --nodes=<node-id,node-id,...> [--shards-per-round=<n>] [--yes]
 ```
 
 Moves everything the listed nodes own onto the other nodes, in rounds, until they own nothing. That is the
@@ -354,7 +391,7 @@ procedure, which is yours rather than butcher's.
 ### `prepare-migration`
 
 ```
-butcher prepare-migration --target=<node-id> --shards=<0,1,2,...> [--yes] <config-file>...
+butcher -c <file> prepare-migration --target=<node-id> --shards=<0,1,2,...> [--yes]
 ```
 
 Marks the listed shards for migration to `--target`. Both flags are required. `--shards` is a comma-separated
@@ -381,7 +418,7 @@ butcher refuses two nonsensical requests up front:
 ### `move-data`
 
 ```
-butcher move-data [--include-tables=<t1,t2,...>] [--exclude-tables=<t1,t2,...>] [--yes] <config-file>...
+butcher -c <file> move-data [--include-tables=<t1,t2,...>] [--exclude-tables=<t1,t2,...>] [--yes]
 ```
 
 Moves the rows of every shard currently in the migrating state from their source nodes to the target. This is
@@ -405,9 +442,9 @@ skip such tables and move only the queues that actually matter:
 
 ```sh
 # Move only the live queues …
-butcher move-data --include-tables=q_orders,q_payments cluster.conf
+butcher -c cluster.conf move-data --include-tables=q_orders,q_payments
 # … or move everything except a scratch/abandoned table.
-butcher move-data --exclude-tables=q_experiment_tmp cluster.conf
+butcher -c cluster.conf move-data --exclude-tables=q_experiment_tmp
 ```
 
 `move-data` does not touch `q__shard`. Routing is unchanged by it — production is already going to the target
@@ -416,7 +453,7 @@ butcher move-data --exclude-tables=q_experiment_tmp cluster.conf
 ### `finalize-migration`
 
 ```
-butcher finalize-migration [--yes] <config-file>...
+butcher -c <file> finalize-migration [--yes]
 ```
 
 Returns every migrating shard to a stable state owned by its destination: it sets `consumer_node` to the
@@ -434,38 +471,200 @@ Two things to internalize about finalize:
 
 The safe sequence is always: **prepare → move (re-run until it reports zero) → finalize.**
 
-### `create-or-repair-shard-map`
+### `init-cluster`
 
 ```
-butcher create-or-repair-shard-map [--yes] <config-file>...
+butcher -c <file> init-cluster [--yes]
+```
+
+Sets up a new cluster, or a new node of one. It is three commands in a row, with one question:
+[`init-nodes`](#init-nodes) gives the nodes without an id their ids, [`init-shards`](#init-shards) gives a node
+to every shard that has none, and [`sync-shards`](#sync-shards) brings every copy of the shard map up to date. It
+has no options: for `--target` and `--shards`, run `init-shards` itself.
+
+On a new cluster every node gets its id and the whole shard map, spread evenly. A new node of a running cluster
+gets its id and a copy of the map. On a cluster that is set up already it prints `The cluster is initialized
+already` and the report of `check-cluster --checks=shard-map`, and asks nothing, so the command is safe to run
+again.
+
+Before the question it prints what each step will do. On a two-node cluster that gets `node-03`:
+
+```
+node-03: gets its id, with bucket 2
+1 of 3 copies of the shard map will be brought up to date
+1 node(s) will get an id, 1 of 3 copies of the shard map will be brought up to date. Continue? [y/N]: y
+Completed successfully.
+Initialized node node-03
+node-03: 1024 row(s) of the shard map changed
+Shard map: all 3 copies are the same
+```
+
+A node that holds messages gets a warning before the question. On a cluster without a shard map:
+
+```
+node-03 has messages, and the cluster has no shard map yet. Initializing it together with other nodes is unsafe:
+the messages of the shards that go to other nodes stay unread. Initialize the cluster with this node alone first,
+then add the other nodes.
+```
+
+That is how a database used without a cluster grows into one. `init-cluster` with a config of its line alone
+gives it every shard. Then `init-cluster` with the full config gives the other nodes their ids and a copy of the
+map, and `rebalance-cluster` moves shards to them together with their messages. A node with messages and no id
+that joins a cluster with a map gets a warning of its own: its messages stay unread, as its shards belong to other
+nodes. The whole procedure is in
+[Cluster architecture.md](Cluster%20architecture.md#from-a-standalone-database-to-a-cluster).
+
+If a step fails, the steps after it don't run. Fix the cause and run the command again: it does only what is
+still missing.
+
+### `init-nodes`
+
+```
+butcher -c <file> init-nodes [--yes]
+```
+
+Gives every node that has no id yet the id from its line, see [Node ids](#node-ids). Run it for a new node,
+before the application's `Cluster` sees it. A node that has its id already is left alone, so the command is safe
+to run again.
+
+A new node also gets its bucket: the lowest one that no other node uses and that no message in the cluster has an
+id from. The bucket is the top bits of every message id the node creates, so that no two nodes create the same id,
+see [Message IDs.md](Message%20IDs.md). The messages of a removed node live on in the other nodes with their ids,
+so its bucket stays taken while any of them is left. If every bucket is taken, the command refuses before it
+changes anything.
+
+Before the question it prints what will happen:
+
+```
+node-03: gets its id, with bucket 2
+node-01: has its id already
+node-02: has its id already
+1 node(s) will get an id. Continue? [y/N]: y
+Completed successfully.
+Initialized node node-03
+```
+
+If every node has its id already, it says so and asks nothing.
+
+A node that holds messages but has no id gets a warning before the question:
+
+```
+node-03 has messages but no id yet. Initializing it together with other nodes is unsafe: its messages of shards
+that go to other nodes stay unread. To grow a standalone node into a cluster, init it alone first, see Butcher.md.
+```
+
+Such a node was used without a cluster, or has lost its `q__node`. Its messages of shards that other nodes own are
+never read: consumers read a shard on the node that owns it. Its message ids are no risk: the node doesn't get the
+bucket they come from, and neither does any other. Alone, with a config of one line, the node becomes a cluster of
+one node, and that is safe, see
+[Cluster architecture.md](Cluster%20architecture.md#from-a-standalone-database-to-a-cluster). The warning is not
+a refusal: answer no to stop.
+
+If a node has another id than its line, or a `q__node` table without its row, no node gets an id, see
+[Node ids don't match](#node-ids-dont-match).
+
+### `init-shards`
+
+```
+butcher -c <file> init-shards [--target=<node-id> [--shards=<0,1,2,...>]] [--yes]
+```
+
+Gives a node to every shard that has no row on any node. Without options, a shard goes to the node with the
+fewest shards at that moment, the one with the smallest id on a tie. On a new cluster that is every shard: the
+nodes take turns, so the map starts out even. This is how a new shard map is made.
+
+Every node gets a `q__shard` if it has none, and the new rows. The rows have the oldest revision there is, so any
+real row wins over them, see [Cluster architecture.md](Cluster%20architecture.md#cluster-topology). A shard that
+has a row on some node is left alone, and so are copies that differ: that is [`sync-shards`](#sync-shards).
+Applications fill the shards without a row on every topology update too, so the command is for a new cluster
+before the first application starts, or for rows lost on every node while no application runs.
+
+Before the question it prints how many shards every node gets:
+
+```
+node-01: gets 342 shard(s)
+node-02: gets 341 shard(s)
+node-03: gets 341 shard(s)
+1024 shard(s) will get a node. Continue? [y/N]: y
+Completed successfully.
+node-01: got 342 shard(s)
+node-02: got 341 shard(s)
+node-03: got 341 shard(s)
+Shard map: all 3 copies are the same
+```
+
+If every shard has a row already, it prints `Every shard has a node already` and the report of
+`check-cluster --checks=shard-map`, and asks nothing.
+
+With `--target` the node is the one you name: it gets every shard that has no row on any node. With `--shards`
+as well, it gets only those shards, and the other shards stay as they are. `--shards` needs `--target`. Every
+listed shard must have no row on any node. A shard that has one has a node already, and changing it is a
+migration, see [`prepare-migration`](#prepare-migration). If one of them has a row, the command refuses before
+the question, and no shard gets a node:
+
+```
+Error: Shard(s) 700 have a node already. Initializing gives a node only to a shard that has none: to change the
+node of a shard, migrate it
+```
+
+Use the options on a cluster with no application running. An application gives the shards without a row a node
+on its next topology update, spread evenly. If it does that at the same moment as the command, its row can win.
+The command reads the rows back and names such shards:
+
+```
+Shard(s) 5 went to node-01: an application gave them a node at the same moment
+```
+
+A node that holds messages gets a warning before the question, when the cluster has no shard map yet and has
+other nodes as well:
+
+```
+node-03 has messages, and the cluster has no shard map yet. Creating it together with other nodes is unsafe: the
+messages of the shards that go to other nodes stay unread. To grow a standalone node into a cluster, give it
+every shard with --target=node-03, then rebalance the cluster.
+```
+
+Such a node was used without a cluster. Its messages are spread over all 1024 shards, and most of the shards go
+to the other nodes. Consumers read a shard on the node that owns it, so those messages are never read. With
+`--target=node-03` the node gets every shard, and its messages stay readable. `rebalance-cluster` then moves
+shards to the other nodes together with their messages. The node that gets every shard is never warned about,
+and neither is a node alone in its config. The warning is not a refusal: answer no to stop. On a cluster that
+has a map already, messages on the nodes are normal, and there is no warning.
+
+A node that takes no rows doesn't stop the others. The command then fails with the name of that node. The new
+rows are in effect once one node has them: once the node is back, run `sync-shards`.
+
+### `sync-shards`
+
+```
+butcher -c <file> sync-shards [--yes]
 ```
 
 Every node keeps a copy of the shard map, see
 [Cluster architecture.md](Cluster%20architecture.md#cluster-topology). Applications bring the copies up to date
 on every topology update, so while they run this command is rarely needed. It is for the times they don't:
 
-- a new cluster, before the first application starts;
 - copies that differ while no application runs, a node restored from a backup during maintenance for example;
-- a `prepare-migration` or `finalize-migration` that a node did not take.
+- a `prepare-migration`, `finalize-migration` or `init-shards` that a node did not take.
 
-It does what an application does on a topology update:
+It does what an application does with the copies on a topology update:
 
 - a node with no `q__shard` gets one;
-- a shard that has no row on any node gets a random node. On a new cluster that is every shard, and that is how a
-  new shard map is made;
 - every copy gets the newest row of every shard. If copies hold different rows with the same revision, the row
   of the node with the smallest id wins, with a new revision.
 
-Before the question it prints the same report as `check-cluster --checks=shard-map`, and the question says what
-is about to happen:
+It never gives a shard a node: a shard that has no row on any node stays without one, see
+[`init-shards`](#init-shards). On a cluster with no shard map at all there is nothing to copy, and it refuses:
 
 ```
-There is no shard map on any node. A new one will be created on 3 node(s), and every shard will get a random node.
-If applications already work with this cluster, check that the config points at the right databases. Continue?
+Error: There is no shard map on any node. Initialize the cluster first
 ```
 
+Before the question it prints the same report as `check-cluster --checks=shard-map`, and the question says how
+many copies change:
+
 ```
-12 shard(s) have no row on any node, each will get a random node. 1 of 3 copies will be brought up to date. Continue?
+1 of 3 copies will be brought up to date. Continue?
 ```
 
 If the copies are all the same already, it says so and asks nothing. Afterwards it prints how many rows changed
@@ -488,11 +687,10 @@ nodes. Output is shown as butcher prints it, minus the ANSI colours.
 Run all checks against a healthy two-node cluster:
 
 ```sh
-butcher check-cluster cluster.conf
+butcher -c cluster.conf check-cluster
 ```
 
 ```
-Completed successfully.
 Shard balance: 1024 shard(s) evenly spread across 2 node(s)
 ┌─────────┬────────┐
 │ Node    │ Shards │
@@ -508,55 +706,58 @@ Orphan tables: no orphan queue tables
 Migration state: no shards in migration
 ────────────────────────────────────────────────────────────────────────────────
 Shard map: all 2 copies are the same
+All checks passed.
 ```
 
 Each section's first line is green when there is nothing to do and yellow when there is, so a clean cluster
-is green all the way down.
+is green all the way down. The last line sums it up, and the command exits `0`.
 
 One check, or a few:
 
 ```sh
-butcher check-cluster --checks=schema-consistency cluster.conf
-butcher check-cluster --checks=shard-balance,migration-state cluster.conf
+butcher -c cluster.conf check-cluster --checks=schema-consistency
+butcher -c cluster.conf check-cluster --checks=shard-balance,migration-state
 ```
 
 ### A new cluster, before the first application
 
 Goal: three empty databases become a cluster, and its shard map exists before any application starts.
 
-1. Write the config file with three lines, `node-01` to `node-03`, and run `check-cluster`. It gives every
-   node its id and reports that there is no shard map:
+1. Write the config file with three lines, `node-01` to `node-03`, and set the cluster up:
+
+   ```sh
+   butcher -c cluster.conf init-cluster
+   ```
 
    ```
+   node-01: gets its id, with bucket 0
+   node-02: gets its id, with bucket 1
+   node-03: gets its id, with bucket 2
+   node-01: gets 342 shard(s)
+   node-02: gets 341 shard(s)
+   node-03: gets 341 shard(s)
+   3 node(s) will get an id, 1024 shard(s) will get a node. Continue? [y/N]: y
+   Completed successfully.
    Initialized node node-01
    Initialized node node-02
    Initialized node node-03
-   ...
-   Shard map: no shard map on any node yet
-   An application creates it when it starts, and so does 'create-or-repair-shard-map'.
-   If applications already work with this cluster, check that the config points at the right databases.
-   ```
-
-2. Create the map:
-
-   ```sh
-   butcher create-or-repair-shard-map cluster.conf
-   ```
-
-   ```
-   Completed successfully.
-   node-01: 1024 row(s) changed
-   node-02: 1024 row(s) changed
-   node-03: 1024 row(s) changed
+   node-01: got 342 shard(s)
+   node-02: got 341 shard(s)
+   node-03: got 341 shard(s)
    Shard map: all 3 copies are the same
    ```
 
-Every shard got a random node. Skipping step 2 is fine as well: the first application that starts does the
-same.
+2. Run `check-cluster`. Every check passes.
+
+The nodes took turns: `node-01` got shards 0, 3, 6 and so on, 342 of them, the other two 341 each. That is as even
+as 1024 shards over three nodes can be, so `check-cluster --checks=shard-balance` has nothing to propose. The same
+can be done a step at a time, with `init-nodes` and then `init-shards`.
 
 ### What trouble looks like
 
 The checks above all came back clean. Here is what each one reports when something is actually wrong.
+Whenever a check finds something, the report ends with a yellow summary line that names it, and `check-cluster`
+exits `2`.
 
 **An unbalanced cluster** — e.g. just after adding `node-03`, which owns no shards yet. `shard-balance` shows
 the skew and proposes a minimum-movement rebalance:
@@ -583,14 +784,14 @@ The shard-balance proposal is **advice**, not an action: the check changes nothi
 act on it. Hand it to `rebalance-cluster`, which walks the whole plan in rounds of the size you name:
 
 ```sh
-butcher rebalance-cluster --shards-per-round=5 cluster.conf
+butcher -c cluster.conf rebalance-cluster --shards-per-round=5
 ```
 
 Or carry it out yourself: the last line is printed as the flags themselves, so the first step is a copy and
 a paste:
 
 ```sh
-butcher prepare-migration --target=node-03 --shards=0,1,2,3, ... ,340 cluster.conf
+butcher -c cluster.conf prepare-migration --target=node-03 --shards=0,1,2,3, ... ,340
 ```
 
 > **The plan is a target state, not a single operation.** Those 341 shards do not have to move in one go.
@@ -662,13 +863,13 @@ Shard map: 1 of 3 copies differ, 1 row(s) of shards that don't exist
 │ node-02 │       0 │        0 │           0 │
 │ node-03 │       0 │       14 │           0 │
 └─────────┴─────────┴──────────┴─────────────┘
-Applications repair it on their next topology update. With no application running, use
-'create-or-repair-shard-map'.
+Applications sync the copies on their next topology update. With no application running, use
+'sync-shards'.
 node-02: rows out of 0..1023: 5000
 ```
 
 `Outdated` are rows older than the newest copy has. Once the applications start, they bring `node-03` up to
-date by themselves; with them still stopped, `create-or-repair-shard-map` does it now. The row of shard 5000 is
+date by themselves; with them still stopped, `sync-shards` does it now. The row of shard 5000 is
 read by nobody: delete it by hand.
 
 Right after a change, by hand or by butcher, some copies lag behind for up to one topology refresh of the
@@ -688,23 +889,23 @@ Orphan tables: 1 orphan queue(s) across 1 node(s)
 
 Goal: add a third node, `node-03`, to a two-node cluster and move a third of the shards onto it.
 
-1. Bring the new node's database up and add a `node-03` line to the config file. Run `check-cluster`: it
-   gives the node its id and prints `Initialized node node-03`. Only then add the node to the application's
-   `Cluster`, see [Node ids](#node-ids) for why the order matters. A fresh node joins owning no shards, and
-   its schema and its copy of the shard map are created when the application's `Cluster` next starts. Run
+1. Bring the new node's database up and add a `node-03` line to the config file. Run `init-cluster`: it
+   gives the node its id and its copy of the shard map, and prints `Initialized node node-03`. Only then add
+   the node to the application's `Cluster`, see [Node ids](#node-ids) for why the order matters. A fresh node
+   joins owning no shards, and its schema is created when the application's `Cluster` next starts. Run
    `check-cluster --checks=schema-consistency` to confirm it matches before migrating onto it.
 
 2. Ask for a balanced plan and pick the shards to move:
 
    ```sh
-   butcher check-cluster --checks=shard-balance cluster.conf
+   butcher -c cluster.conf check-cluster --checks=shard-balance
    # → proposes moving shards 0..340 to node-03
    ```
 
 3. Carry the plan out. In one command, in rounds of five shards:
 
    ```sh
-   butcher rebalance-cluster --shards-per-round=5 cluster.conf
+   butcher -c cluster.conf rebalance-cluster --shards-per-round=5
    ```
 
    ```
@@ -754,7 +955,7 @@ also how to do an expansion where you pick the shards yourself:
 3. Prepare those shards for `node-03`:
 
    ```sh
-   butcher prepare-migration --target=node-03 --shards=0,1,2, ... ,340 cluster.conf
+   butcher -c cluster.conf prepare-migration --target=node-03 --shards=0,1,2, ... ,340
    ```
 
    ```
@@ -770,7 +971,7 @@ also how to do an expansion where you pick the shards yourself:
 4. Move the data (re-run until it reports zero moved):
 
    ```sh
-   butcher move-data cluster.conf
+   butcher -c cluster.conf move-data
    ```
 
    ```
@@ -782,7 +983,7 @@ also how to do an expansion where you pick the shards yourself:
 5. Finalize:
 
    ```sh
-   butcher finalize-migration cluster.conf
+   butcher -c cluster.conf finalize-migration
    ```
 
    ```
@@ -804,7 +1005,7 @@ the migration part is one command.
 1. Empty the node, in rounds of fifty shards:
 
    ```sh
-   butcher drain-nodes --nodes=node-03 --shards-per-round=5 cluster.conf
+   butcher -c cluster.conf drain-nodes --nodes=node-03 --shards-per-round=5
    ```
 
    ```
@@ -852,15 +1053,15 @@ the migration part is one command.
    rebalance even things out, or split them yourself:
 
    ```sh
-   butcher prepare-migration --target=node-01 --shards=<node-03's shards> cluster.conf
-   butcher move-data cluster.conf            # re-run until zero
-   butcher finalize-migration cluster.conf
+   butcher -c cluster.conf prepare-migration --target=node-01 --shards=<node-03's shards>
+   butcher -c cluster.conf move-data            # re-run until zero
+   butcher -c cluster.conf finalize-migration
    ```
 
 2. Confirm `node-03` is empty:
 
    ```sh
-   butcher check-cluster --checks=shard-balance cluster.conf   # node-03 → 0 shards
+   butcher -c cluster.conf check-cluster --checks=shard-balance   # node-03 → 0 shards
    ```
 
 3. Remove that node's `node-03` line from butcher's config file and decommission its database.
@@ -876,12 +1077,12 @@ The smallest possible migration — useful for rehearsing the three steps in sta
 current owner to `node-02`:
 
 ```sh
-butcher prepare-migration --target=node-02 --shards=5 cluster.conf
-butcher move-data cluster.conf
-butcher finalize-migration cluster.conf
+butcher -c cluster.conf prepare-migration --target=node-02 --shards=5
+butcher -c cluster.conf move-data
+butcher -c cluster.conf finalize-migration
 ```
 
-Between prepare and finalize, `butcher check-cluster --checks=migration-state cluster.conf` shows shard 5 in flight:
+Between prepare and finalize, `butcher -c cluster.conf check-cluster --checks=migration-state` shows shard 5 in flight:
 
 ```
 Migration state: 1 shard(s) in migration
@@ -900,8 +1101,8 @@ whether butcher also prints the command's usage:
 
 | Kind | What it looks like | What it means / how to fix |
 |---|---|---|
-| bad input | usage, then `Error: …` | Malformed command line or config file: a missing required option (`--target` / `--shards` / `--nodes`), an unknown option, a shard number outside `0..1023`, a `--shards-per-round` outside `1..1024`, no config file given, a file that does not exist, a node missing `host`/`dbname`, a bad port, an invalid node id (other characters than `[a-zA-Z0-9_.-]`, or longer than 100), or a duplicate node id in one file. The message names the specific problem; fix it and re-run. |
-| runtime | `Error: …` alone | Something went wrong reaching or operating the cluster. The two you'll actually hit: **a node is unreachable** (the message lists which nodes and the connection error), or **node ids don't match** (see [below](#node-ids-dont-match)). A rarer one is `Can't read or update q__shard on node …`, with the database error under it: a query on the shard table of that node fails. Fix the node and run the command again. After a failed `prepare-migration` or `finalize-migration` the message also says whether the other nodes have the change. If they have, it is in effect, and running the command again doesn't bring it to the failed node: once that node is back, run `create-or-repair-shard-map`, or wait for an application to do it. |
+| bad input | usage, then `Error: …` | Malformed command line or config file: a missing required option (`--target` / `--shards` / `--nodes`), an unknown option, a shard number outside `0..1023`, a `--shards-per-round` outside `1..1024`, no config file given (no `-c`), `-c` after the command instead of before it, a file that does not exist, a node missing `host`/`dbname`, a bad port, an invalid node id (other characters than `[a-zA-Z0-9_.-]`, or longer than 100), or a duplicate node id in one file. The message names the specific problem; fix it and re-run. |
+| runtime | `Error: …` alone | Something went wrong reaching or operating the cluster. The three you'll actually hit: **a node is unreachable** (the message lists which nodes and the connection error), **a node has no id yet** (run `init-cluster`, see [Node ids](#node-ids)), or **node ids don't match** (see [below](#node-ids-dont-match)). A rarer one is `Can't read or update q__shard on node …`, with the database error under it: a query on the shard table of that node fails. Fix the node and run the command again. After a failed `prepare-migration` or `finalize-migration` the message also says whether the other nodes have the change. If they have, it is in effect, and running the command again doesn't bring it to the failed node: once that node is back, run `sync-shards`, or wait for an application to do it. |
 
 Seven migration-specific refusals are worth knowing by name, because the message states the rule rather than
 the fix:
@@ -912,7 +1113,8 @@ the fix:
 | target is not a node of this cluster | `--target` isn't the id of any node in the cluster. | Re-run `check-cluster --checks=shard-balance` and copy the exact node id from the `--target=…` line it prints. |
 | table schemas differ between nodes | `move-data` found a table whose shape differs between nodes. | Resolve the drift first — run `check-cluster --checks=schema-consistency` to see exactly what differs, then re-run schema generation (start a `Cluster` against the lagging node) or restore the missing objects. Then re-run `move-data`. |
 | shards are already migrating | `rebalance-cluster` or `drain-nodes` on a cluster where something is mid-migration: an interrupted run of either, or a hand-driven migration in progress. The message counts the shards and names the nodes they are going to. | Finish that migration: `move-data` until it reports zero, then `finalize-migration`. Then run the command again; it picks up from the distribution it finds. `check-cluster --checks=migration-state` is the same information in advance. |
-| the shard map is not complete | A command that moves shards, on a cluster where a node has no `q__shard` or some shard has no row on any node: a new cluster no application has started yet, a new node no application has seen yet, or a table dropped by hand. The message names the nodes and counts the shards. | Run `create-or-repair-shard-map`, or start an application, and run the command again. `check-cluster --checks=shard-map` shows the same in advance. |
+| no shard map on any node | `check-cluster`, or a command that moves shards, on a cluster nobody has set up: a new cluster, or a config that points at the wrong databases. | Run `init-cluster`. If applications already work with this cluster, check first that the config points at the right databases. |
+| the shard map is not complete | A command that moves shards, on a cluster where a node has no `q__shard` or some shard has no row on any node: a new cluster no application has started yet, a new node no application has seen yet, or a table dropped by hand. The message names the nodes and counts the shards. | If some shard has no row on any node, run `init-shards`. If only a node lacks its `q__shard`, run `sync-shards`. Or start an application, and run the command again. `check-cluster --checks=shard-map` shows the same in advance. |
 | node is not a member of this cluster | `drain-nodes --nodes=X` where X is not a node id of the cluster. The message lists the ids that do exist. | Use an id from the config file. |
 | draining would leave the cluster without a node | `drain-nodes` naming every node of the cluster. Their shards would have nowhere to go. | Add a node and let it join first, or drop the queues instead of draining them. |
 
@@ -932,8 +1134,8 @@ Three questions that come up often:
 
 ### Node ids don't match
 
-Every command checks that each node is the node its line names (see [Node ids](#node-ids)). If one is not,
-the command stops before it changes anything:
+Every command checks that each node has the id on its line (see [Node ids](#node-ids)). If a node has another
+id, or a `q__node` without its row, the command stops before it changes anything:
 
 ```
 Error: Node ids don't match:
@@ -941,7 +1143,7 @@ Error: Node ids don't match:
   node-03: q__node has no active row. If the node holds no data yet, drop q__node and run again. Otherwise, restore the row by hand
 ```
 
-**"this node's id is …"** means the line names the wrong node. Either the id on the line is wrong, or the
+**"this node's id is …"** means the line and the node don't match. Either the id on the line is wrong, or the
 connection keys point at another node's database. Fix the line and run again. This is also how to find the
 ids of a cluster whose file has none yet: every wrong line gets the real id.
 
@@ -949,8 +1151,8 @@ ids of a cluster whose file has none yet: every wrong line gets the real id.
 the row in by itself. The row holds the node's bucket, and the bucket decides the node's message ids. A wrong
 bucket can give two nodes the same ids.
 
-- **The node holds no data yet.** Drop `q__node` and run again. The node gets the id from its line, like any
-  new node.
+- **The node holds no data yet.** Drop `q__node` and run `init-nodes`. The node gets the id from its line, like
+  any new node.
 - **The node holds data.** Put the old row back by hand. The old id is in `q__shard`, on any node:
   `select distinct producer_node from q__shard` lists every node that owns shards, and the old id is the
   one no other node has. The old bucket is in any queue's id sequence on this node:
@@ -963,29 +1165,36 @@ bucket can give two nodes the same ids.
 
 ## The same thing from code
 
-Every check, every migration step, both high-level commands and the shard map repair are methods on
-`kolbasa.cluster.admin.ClusterAdmin`, so a rebalance can be driven by a program instead of by hand. The
-CLI is a frontend over this class and `ClusterAdminHelpers`, and uses nothing they do not offer — `butcher`
-is the name of the tool, not of the API.
+Every check, every migration step, both high-level commands, the setup of nodes and shards and the shard map
+sync are methods on `kolbasa.cluster.admin.ClusterAdmin`, so a rebalance can be driven by a program instead of by hand.
+The CLI is a frontend over this class, and uses nothing it does not offer — `butcher` is the name of the tool,
+not of the API.
 
 ```kotlin
 val nodes = mapOf(NodeId("node-01") to node01, NodeId("node-02") to node02, NodeId("node-03") to node03)
 
-// What butcher does before every command
-ClusterAdminHelpers.checkNodesAvailable(nodes.values.toList())
-ClusterAdminHelpers.checkNodeIds(nodes)
+val admin = ClusterAdmin(nodes)   // the same DataSources a Cluster is given, by node id
 
-val admin = ClusterAdmin(nodes.values.toList())   // the same DataSource list a Cluster is given
+// What init-cluster is: the plan first, then the setup. initNodes(), initShards() and syncShards() are its steps
+if (admin.planInitCluster().unsafeNodes.isEmpty()) {
+    admin.initCluster()
+}
+
+// What check-cluster is: all the checks, or only some of them, with checkCluster(setOf(ClusterCheck.SHARD_MAP))
+val result = admin.checkCluster()
+if (!result.isClean) {
+    println("Found something: ${result.findings}")
+}
 
 // What the two high-level commands are, as one call each
-admin.rebalance(shardsPerRound = 50)
+admin.rebalanceCluster(shardsPerRound = 50)
 admin.drainNodes(setOf(NodeId("node-03")), shardsPerRound = 50)
 ```
 
-Each has a read-only report in front of it: `checkShardBalance()` for the first, `planNodesDrain(nodes)` for
-the second. That report is what they work from, and the CLI shows you the same thing before it asks for a
-yes. Both are a loop over the three low-level steps, which stay there to be driven directly when the loop
-is not what you want:
+Each high-level command has a read-only report in front of it: `checkShardBalance()` for the first,
+`planDrainNodes(nodes)` for the second. That report is what they work from, and the CLI shows you the same
+thing before it asks for a yes. Both are a loop over the three low-level steps, which stay there to be driven
+directly when the loop is not what you want:
 
 ```kotlin
 val balance = admin.checkShardBalance()
@@ -1003,16 +1212,18 @@ when a cluster is already in a bad state, and a tool that repaired the schema or
 its way in would destroy the evidence it was asked to look at. (`Cluster` does initialize what it needs when
 it starts, which is why it is the wrong thing to diagnose a cluster with.)
 
-The two checks butcher runs first are not part of `ClusterAdmin`. They live in `ClusterAdminHelpers`, and you
-call them before creating it. `checkNodesAvailable` fails with one clear error if a node can't be reached.
-`checkNodeIds` is the [node id check](#node-ids). It is the one call here that writes: a node with no id gets
-the one you named it by. Without it, the first `ClusterAdmin` call that reads such a node gives it a random
-id.
+Every call starts with two checks. First, every node must be reachable: if one isn't, the call fails with
+`NodesUnreachableException`, which names every such node. A long `rebalanceCluster` or `drainNodes` checks this
+again before every round. Then comes the [node id check](#node-ids). A node with another id fails with
+`NodeIdMismatchException`. A node without an id fails with `NodesNotInitializedException`, in every
+call but `planInitCluster()`, `initCluster()`, `planInitNodes()` and `initNodes()`. The two setups give such a
+node the id you listed it under, and the two plans tell first which nodes get one, and which of them hold
+messages.
 
-The check results are plain data — `balance.proposedMoves`, `balance.netChangeByNode`,
+The check results are plain data — `result.findings`, `balance.proposedMoves`, `balance.netChangeByNode`,
 `migrationState.isClean`, `schemaConsistency.divergencesByTable`, `shardMap.isComplete` — so a program
 decides on the numbers rather than on parsed text. Progress during a long `moveData` is reported through
-`ProgressCallback`; pass `ProgressCallback.Ignore` when nobody is watching. A `rebalance` or a `drainNodes`
+`ProgressCallback`; pass `ProgressCallback.Ignore` when nobody is watching. A `rebalanceCluster` or a `drainNodes`
 reports every round through the same callback (`rebalanceRoundStart`, `rebalanceFinished`), and the three
 steps of each round report themselves as usual.
 

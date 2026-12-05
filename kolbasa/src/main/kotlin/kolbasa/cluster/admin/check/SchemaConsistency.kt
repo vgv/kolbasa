@@ -1,7 +1,7 @@
 package kolbasa.cluster.admin.check
 
-import kolbasa.cluster.ClusterHelper
 import kolbasa.cluster.admin.ColumnChange
+import kolbasa.cluster.admin.ClusterHelpers
 import kolbasa.cluster.admin.NodeDelta
 import kolbasa.cluster.admin.SchemaConsistencyResult
 import kolbasa.cluster.admin.TableDivergence
@@ -10,7 +10,6 @@ import kolbasa.schema.Column
 import kolbasa.schema.NodeId
 import kolbasa.schema.SchemaExtractor
 import kolbasa.schema.Table
-import java.util.concurrent.ConcurrentHashMap
 import javax.sql.DataSource
 
 /**
@@ -111,11 +110,11 @@ internal class SchemaConsistency(
     private fun Table.fingerprint() = TableFingerprint(columns, indexes, identity != null)
 
     companion object {
-        fun check(dataSources: List<DataSource>): SchemaConsistencyResult {
-            val nodes = ClusterHelper.readNodes(dataSources)
+        fun check(dataSources: Map<NodeId, DataSource>): SchemaConsistencyResult {
+            val nodes = ClusterHelpers.readNodes(dataSources)
 
-            val schemasByNode = ConcurrentHashMap<NodeId, Map<String, Table>>()
-            nodes.entries.parallelStream().forEach { (node, dataSource: DataSource) ->
+            val schemasByNode = mutableMapOf<NodeId, Map<String, Table>>()
+            for ((node, dataSource) in nodes) {
                 schemasByNode[node.id] = SchemaExtractor.extractRawSchema(dataSource)
             }
 

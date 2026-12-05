@@ -12,6 +12,7 @@ import kolbasa.queue.Queue
 import kolbasa.schema.NodeId
 import kolbasa.test.AbstractPostgreSQLTest
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -50,7 +51,7 @@ class HighLevelCommandsTest : AbstractPostgreSQLTest() {
         val crowdedNode = nodeIds().first()
         giveEveryShardTo(crowdedNode)
 
-        val result = cli().test("rebalance-cluster --shards-per-round=200 --yes ${config().absolutePath}")
+        val result = cli().test("-c ${config().absolutePath} rebalance-cluster --shards-per-round=200 --yes")
 
         assertEquals(0, result.statusCode, result.output)
         // 1024 shards over 3 nodes leaves 682 to move: four rounds of at most 200
@@ -59,15 +60,15 @@ class HighLevelCommandsTest : AbstractPostgreSQLTest() {
         assertTrue(result.output.contains("Completed successfully"), result.output)
         // The last word is the distribution it ended up with, read back from the cluster
         assertTrue(result.output.contains("evenly spread across 3 node(s)"), result.output)
-        assertTrue(ClusterAdmin(dataSources).checkShardBalance().isBalanced, result.output)
+        assertTrue(admin().checkShardBalance().isBalanced, result.output)
     }
 
     @Test
     fun testRebalanceClusterOnABalancedClusterDoesNothing() {
         giveEveryShardTo(nodeIds().first())
-        cli().test("rebalance-cluster --shards-per-round=1024 --yes ${config().absolutePath}")
+        cli().test("-c ${config().absolutePath} rebalance-cluster --shards-per-round=1024 --yes")
 
-        val result = cli().test("rebalance-cluster --shards-per-round=200 --yes ${config().absolutePath}")
+        val result = cli().test("-c ${config().absolutePath} rebalance-cluster --shards-per-round=200 --yes")
 
         assertEquals(0, result.statusCode, result.output)
         // Not a single round: there was nothing to agree to and nothing to do
@@ -84,7 +85,7 @@ class HighLevelCommandsTest : AbstractPostgreSQLTest() {
 
         // No --yes and no terminal: a question would fail with "no terminal"
         listOf("rebalance-cluster", "drain-nodes --nodes=${drainedNode.id}").forEach { command ->
-            val result = cli().test("$command ${config().absolutePath}")
+            val result = cli().test("-c ${config().absolutePath} $command")
 
             assertEquals(1, result.statusCode, result.output)
             assertTrue(result.output.contains("The shard map is not complete"), result.output)
@@ -93,18 +94,36 @@ class HighLevelCommandsTest : AbstractPostgreSQLTest() {
     }
 
     @Test
+    fun testNoShardMapIsRefusedBeforeTheQuestion() {
+        val drainedNode = nodeIds().first()
+        listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema).forEach { node ->
+            node.connection.use { connection ->
+                connection.createStatement().use { it.execute("drop table q__shard") }
+            }
+        }
+
+        // No --yes and no terminal: a question would fail with "no terminal"
+        listOf("rebalance-cluster", "drain-nodes --nodes=${drainedNode.id}").forEach { command ->
+            val result = cli().test("-c ${config().absolutePath} $command")
+
+            assertEquals(1, result.statusCode, result.output)
+            assertTrue(result.output.contains("There is no shard map on any node. Initialize the cluster first"), result.output)
+        }
+    }
+
+    @Test
     fun testDrainNodesEmptiesTheNodeItIsPointedAt() {
         val drainedNode = nodeIds().first()
 
         val result = cli().test(
-            "drain-nodes --nodes=${drainedNode.id} --shards-per-round=300 --yes ${config().absolutePath}"
+            "-c ${config().absolutePath} drain-nodes --nodes=${drainedNode.id} --shards-per-round=300 --yes"
         )
 
         assertEquals(0, result.statusCode, result.output)
         assertTrue(result.output.contains("Draining ${drainedNode.id}"), result.output)
         assertTrue(result.output.contains("Node ${drainedNode.id} owns no shards"), result.output)
         // Not only in the report: the shard table agrees
-        val distribution = ClusterAdmin(dataSources).checkShardBalance().currentDistribution
+        val distribution = admin().checkShardBalance().currentDistribution
         assertEquals(0, distribution.getValue(drainedNode).size, "$distribution")
         assertEquals(1024, distribution.values.sumOf { it.size }, "$distribution")
     }
@@ -114,21 +133,21 @@ class HighLevelCommandsTest : AbstractPostgreSQLTest() {
         val (stayingNode, drainedNodes) = nodeIds().let { it.first() to it.drop(1) }
 
         val result = cli().test(
-            "drain-nodes --nodes=${drainedNodes.joinToString(",") { it.id }} --shards-per-round=300 --yes " +
-                config().absolutePath
+            "-c ${config().absolutePath} drain-nodes --nodes=${drainedNodes.joinToString(",") { it.id }} " +
+                "--shards-per-round=300 --yes"
         )
 
         assertEquals(0, result.statusCode, result.output)
         val names = drainedNodes.joinToString(", ") { it.id }
         assertTrue(result.output.contains("Nodes $names own no shards"), result.output)
         // Two of the three nodes drained, so the one that stays holds everything
-        val distribution = ClusterAdmin(dataSources).checkShardBalance().currentDistribution
+        val distribution = admin().checkShardBalance().currentDistribution
         assertEquals(1024, distribution.getValue(stayingNode).size, "$distribution")
     }
 
     @Test
     fun testDrainNodesRefusesANodeTheClusterDoesNotHave() {
-        val result = cli().test("drain-nodes --nodes=node-404 --shards-per-round=10 --yes ${config().absolutePath}")
+        val result = cli().test("-c ${config().absolutePath} drain-nodes --nodes=node-404 --shards-per-round=10 --yes")
 
         assertEquals(1, result.statusCode, result.output)
         assertTrue(result.output.contains("node-404"), result.output)
@@ -141,7 +160,7 @@ class HighLevelCommandsTest : AbstractPostgreSQLTest() {
         // Names that are not the nodes' own ids, the way every config file had them before
         val config = config(publicId = "line-1", firstId = "line-2", secondId = "line-3")
 
-        val result = cli().test("rebalance-cluster --shards-per-round=10 --yes ${config.absolutePath}")
+        val result = cli().test("-c ${config.absolutePath} rebalance-cluster --shards-per-round=10 --yes")
 
         assertEquals(1, result.statusCode, result.output)
         assertTrue(result.output.contains("Node ids don't match"), result.output)
@@ -150,18 +169,29 @@ class HighLevelCommandsTest : AbstractPostgreSQLTest() {
     }
 
     @Test
-    fun testCheckClusterInitializesANewNode() {
+    fun testInitNodesGivesANewNodeItsId() {
         // A node just added to the cluster: an empty schema nothing has started against yet
         dataSources.first().connection.use { connection ->
             connection.createStatement().use { statement -> statement.execute("create schema node_four") }
         }
         val config = config().apply { appendText(configLine("node-four", "node_four")) }
 
-        val result = cli().test("check-cluster ${config.absolutePath}")
+        // Every other command refuses the new node, and gives it no id
+        val refused = cli().test("-c ${config.absolutePath} check-cluster")
+        assertEquals(1, refused.statusCode, refused.output)
+        assertTrue(refused.output.contains("Node(s) node-four have no id yet"), refused.output)
+        assertFalse(dataSourceFor("node_four").use { hasNodeTable(it) })
 
-        assertEquals(0, result.statusCode, result.output)
-        assertTrue(result.output.contains("Initialized node node-four"), result.output)
+        // The three nodes of the cluster have buckets 0 to 2
+        val initialized = cli().test("-c ${config.absolutePath} init-nodes --yes")
+        assertEquals(0, initialized.statusCode, initialized.output)
+        assertTrue(initialized.output.contains("node-four: gets its id, with bucket 3"), initialized.output)
+        assertTrue(initialized.output.contains("Initialized node node-four"), initialized.output)
         assertEquals("node-four", dataSourceFor("node_four").use { nodeIdOf(it) })
+
+        // The new node owns no shards and has no copy of the shard map yet, so the checks find something
+        val checked = cli().test("-c ${config.absolutePath} check-cluster")
+        assertEquals(2, checked.statusCode, checked.output)
     }
 
     @Test
@@ -172,17 +202,17 @@ class HighLevelCommandsTest : AbstractPostgreSQLTest() {
         val target = nodeWithout(shard = 5)
         // A hand-driven migration, prepared and deliberately not finished
         val prepared = cli().test(
-            "prepare-migration --target=${target.id} --shards=5 --yes ${config().absolutePath}"
+            "-c ${config().absolutePath} prepare-migration --target=${target.id} --shards=5 --yes"
         )
         assertEquals(0, prepared.statusCode, prepared.output)
 
-        val result = cli().test("rebalance-cluster --shards-per-round=10 --yes ${config().absolutePath}")
+        val result = cli().test("-c ${config().absolutePath} rebalance-cluster --shards-per-round=10 --yes")
 
         assertEquals(1, result.statusCode, result.output)
         assertTrue(result.output.contains("already migrating"), result.output)
         assertTrue(result.output.contains(target.id), result.output)
         // And it really did refuse: shard 5 is still the one and only shard in flight
-        assertEquals(1, ClusterAdmin(dataSources).checkMigrationState().totalMigratingShards, result.output)
+        assertEquals(1, admin().checkMigrationState().totalMigratingShards, result.output)
     }
 
     @Test
@@ -190,18 +220,18 @@ class HighLevelCommandsTest : AbstractPostgreSQLTest() {
         // An even cluster has no plan at all, so the refusal has to come before the plan is looked at.
         // Shards no node consumes are the one thing worth hearing about here
         giveEveryShardTo(nodeIds().first())
-        cli().test("rebalance-cluster --shards-per-round=1024 --yes ${config().absolutePath}")
+        cli().test("-c ${config().absolutePath} rebalance-cluster --shards-per-round=1024 --yes")
 
         // One shard from the heaviest node to the lightest keeps every node at floor or ceil, so the
         // balance report still has nothing to propose
-        val distribution = ClusterAdmin(dataSources).checkShardBalance().currentDistribution
+        val distribution = admin().checkShardBalance().currentDistribution
         prepareOneShard(
             from = distribution.maxBy { (_, shards) -> shards.size }.key,
             to = distribution.minBy { (_, shards) -> shards.size }.key
         )
-        assertTrue(ClusterAdmin(dataSources).checkShardBalance().isBalanced, "the cluster must still be even")
+        assertTrue(admin().checkShardBalance().isBalanced, "the cluster must still be even")
 
-        val result = cli().test("rebalance-cluster --shards-per-round=10 --yes ${config().absolutePath}")
+        val result = cli().test("-c ${config().absolutePath} rebalance-cluster --shards-per-round=10 --yes")
 
         assertEquals(1, result.statusCode, result.output)
         assertTrue(result.output.contains("already migrating"), result.output)
@@ -210,14 +240,14 @@ class HighLevelCommandsTest : AbstractPostgreSQLTest() {
     @Test
     fun testDrainRefusesAMigrationEvenWhenTheNodeIsAlreadyEmpty() {
         val drainedNode = nodeIds().first()
-        val drainArguments = "--nodes=${drainedNode.id} --shards-per-round=300 --yes ${config().absolutePath}"
-        cli().test("drain-nodes $drainArguments")
+        val drainCommand = "-c ${config().absolutePath} drain-nodes --nodes=${drainedNode.id} --shards-per-round=300 --yes"
+        cli().test(drainCommand)
         // Somebody else's migration, between the two nodes that stay. The drained node keeps owning
         // nothing, so this drain still has no plan of its own
         val remainingNodes = nodeIds().filterNot { it == drainedNode }
         prepareOneShard(from = remainingNodes.first(), to = remainingNodes.last())
 
-        val result = cli().test("drain-nodes $drainArguments")
+        val result = cli().test(drainCommand)
 
         assertEquals(1, result.statusCode, result.output)
         assertTrue(result.output.contains("already migrating"), result.output)
@@ -229,10 +259,10 @@ class HighLevelCommandsTest : AbstractPostgreSQLTest() {
      * Prepares one shard of [from] for [to], a migration these tests only need to leave in flight
      */
     private fun prepareOneShard(from: NodeId, to: NodeId) {
-        val shard = ClusterAdmin(dataSources).checkShardBalance().currentDistribution.getValue(from).first()
+        val shard = admin().checkShardBalance().currentDistribution.getValue(from).first()
 
         val prepared = cli().test(
-            "prepare-migration --target=${to.id} --shards=${shard.id} --yes ${config().absolutePath}"
+            "-c ${config().absolutePath} prepare-migration --target=${to.id} --shards=${shard.id} --yes"
         )
         assertEquals(0, prepared.statusCode, prepared.output)
     }
@@ -240,24 +270,24 @@ class HighLevelCommandsTest : AbstractPostgreSQLTest() {
     /**
      * A node that does not own [shard], so preparing [shard] for it is a real migration
      *
-     * A freshly seeded cluster spreads its shards at random, so who holds a given one is not known in
-     * advance. Preparing a shard for the node that already owns it is refused, and rightly so.
+     * Who holds a given shard depends on the order of the node ids, and they are random, so it is not known
+     * in advance. Preparing a shard for the node that already owns it is refused, and rightly so.
      */
     private fun nodeWithout(shard: Int): NodeId {
-        val distribution = ClusterAdmin(dataSources).checkShardBalance().currentDistribution
+        val distribution = admin().checkShardBalance().currentDistribution
         val owner = distribution.entries.first { (_, shards) -> ShardId.of(shard) in shards }.key
 
         return distribution.keys.sorted().first { it != owner }
     }
 
     private fun nodeIds(): List<NodeId> =
-        ClusterAdmin(dataSources).checkShardBalance().currentDistribution.keys.sorted()
+        admin().checkShardBalance().currentDistribution.keys.sorted()
 
     /**
      * Hands every shard to one node, with a plain `update` against the shard table
      *
-     * Seeding spreads the shards at random, which is only slightly uneven. A test that counts rounds needs
-     * to know exactly how much there was to move. Writing `q__shard` by hand is ordinary operator work,
+     * Seeding spreads the shards evenly, so a rebalance would have nothing to move. A test that counts rounds
+     * needs to know exactly how much there was to move. Writing `q__shard` by hand is ordinary operator work,
      * see docs/Architecture.md. Every node keeps a copy of the shard map, so the update goes to all of them.
      */
     private fun giveEveryShardTo(node: NodeId) {
@@ -308,6 +338,11 @@ class HighLevelCommandsTest : AbstractPostgreSQLTest() {
             "dbname=$databaseName schema=$schema\n"
 
     /**
+     * The cluster as code sees it, every node by the id the application gave it
+     */
+    private fun admin(): ClusterAdmin = ClusterAdmin(dataSources.associateBy { dataSource -> NodeId(nodeIdOf(dataSource)) })
+
+    /**
      * The id the application gave this node when it started
      */
     private fun nodeIdOf(dataSource: DataSource): String =
@@ -320,8 +355,21 @@ class HighLevelCommandsTest : AbstractPostgreSQLTest() {
             }
         }
 
+    /**
+     * Whether this node has a `q__node` table, that is, an id
+     */
+    private fun hasNodeTable(dataSource: DataSource): Boolean =
+        dataSource.connection.use { connection ->
+            connection.createStatement().use { statement ->
+                statement.executeQuery("select to_regclass('q__node') is not null").use { resultSet ->
+                    resultSet.next() && resultSet.getBoolean(1)
+                }
+            }
+        }
+
     private fun cli() = ButcherCli().subcommands(
         CheckCluster(),
+        InitNodes(),
         RebalanceCluster(),
         DrainNodes(),
         PrepareMigration(),

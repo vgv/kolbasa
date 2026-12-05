@@ -3,27 +3,21 @@ package kolbasa.butcher.command
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.CliktError
 import com.github.ajalt.clikt.core.Context
-import com.github.ajalt.clikt.core.UsageError
+import com.github.ajalt.clikt.core.requireObject
 import com.github.ajalt.clikt.core.terminal
-import com.github.ajalt.clikt.parameters.arguments.argument
-import com.github.ajalt.clikt.parameters.arguments.help
-import com.github.ajalt.clikt.parameters.arguments.multiple
-import com.github.ajalt.clikt.parameters.types.file
 import com.github.ajalt.mordant.rendering.TextColors
 import com.github.ajalt.mordant.rendering.Widget
 import kolbasa.butcher.HelpSection
-import kolbasa.butcher.config.ConfigHelper
-import kolbasa.butcher.config.InvalidConfigurationException
-import kolbasa.butcher.config.PgEndpoint
+import kolbasa.butcher.PROGRAM_NAME
+import kolbasa.butcher.config.ClusterConfig
 import kolbasa.cluster.admin.ClusterAdmin
-import kolbasa.cluster.admin.ClusterAdminHelpers
 import kolbasa.cluster.admin.ClusterOperationException
 
 /**
  * A command that acts on a cluster described by one or more config files
  *
- * Everything every command shares: where the cluster comes from, and the help text describing the file
- * format they all read.
+ * Everything every command shares: the cluster it works on, and how the cluster is checked before the work starts.
+ * The config files are given to `butcher` itself with `-c`, before the command, see [kolbasa.butcher.ButcherCli].
  */
 internal abstract class ClusterCommand(name: String) : CliktCommand(name = name) {
 
@@ -35,12 +29,18 @@ internal abstract class ClusterCommand(name: String) : CliktCommand(name = name)
     final override val helpTags: Map<String, String>
         get() = HelpSection.helpTags(helpSection)
 
-    private val configFiles by argument(name = "config-file")
-        .file(mustExist = true, canBeDir = false, mustBeReadable = true)
-        .multiple(required = true)
-        .help("One or more cluster config files, merged by node id")
+    private val cluster by requireObject<ClusterConfig>()
 
-    override fun helpEpilog(context: Context) = CONFIG_FILE_FORMAT_HELP
+    /**
+     * Whether a successful run starts its output with "Completed successfully."
+     *
+     * [CheckCluster] ends with a line of its own instead: a check can run and still find something.
+     */
+    protected open val reportsCompletion: Boolean = true
+
+    override fun helpEpilog(context: Context) =
+        "The cluster is given with -c, before the command: $PROGRAM_NAME -c cluster.conf $commandName. " +
+            "See '$PROGRAM_NAME --help' for -c and the config file format."
 
     final override fun run() {
         val output = try {
@@ -51,7 +51,9 @@ internal abstract class ClusterCommand(name: String) : CliktCommand(name = name)
             throw CliktError(e.message)
         }
 
-        echo(TextColors.green("Completed successfully."))
+        if (reportsCompletion) {
+            echo(TextColors.green("Completed successfully."))
+        }
         output?.let { terminal.println(it) }
     }
 
@@ -63,44 +65,14 @@ internal abstract class ClusterCommand(name: String) : CliktCommand(name = name)
     /**
      * Builds the operator handle for the cluster the config files describe
      *
-     * Reading the files and opening the data sources happens here and not in the constructor, so that
-     * `--help` never touches a file.
+     * Opening the data sources happens here and not in the constructor, so that `--help` never touches a
+     * database.
      *
-     * Every node must also be the node its line names. A node with no id yet gets the one from its line.
+     * [ClusterAdmin] checks on every call that every node can be reached, and that it has the id on its config
+     * line. Only the init commands work on a node that has no id yet.
      */
     protected fun butcher(): ClusterAdmin {
-        val endpoints = try {
-            ConfigHelper.endpoints(configFiles)
-        } catch (e: InvalidConfigurationException) {
-            // A bad config file is bad input, so it gets the usage treatment rather than a bare error
-            throw UsageError(e.message)
-        }
-
-        // Every node is asked whether it is there before anything else happens, and asked on a plain
-        // driver connection: a pool would wait out its timeout and then blame itself
-        ClusterAdminHelpers.checkNodesAvailable(endpoints.map(PgEndpoint::driverDataSource))
-
-        // Then every node must be the node its line names. A node with no id yet gets the one from its line
-        val nodes = endpoints.associate { endpoint -> endpoint.id to endpoint.pooledDataSource() }
-        ClusterAdminHelpers.checkNodeIds(nodes).forEach { nodeId ->
-            echo("Initialized node ${nodeId.id}")
-        }
-
-        return ClusterAdmin(nodes.values.toList())
+        return ClusterAdmin(cluster.endpoints.associate { endpoint -> endpoint.id to endpoint.pooledDataSource() })
     }
 }
 
-
-private val CONFIG_FILE_FORMAT_HELP = """
-    A config file holds one node per line: the node id, then libpq-style keys -
-    `node-01  host=db01.internal port=5432 user=app dbname=orders schema=public`. Supported keys are host,
-    port, user, password, dbname and schema; unknown keys are ignored, values may be single-quoted, and
-    lines starting with '#' are skipped.
-
-    The node id is the node's own id, kept in its q__node table. A node that has none yet gets the one
-    from its line.
-
-    Several files are merged by node id, which is how a topology file and a secrets file can be kept apart.
-
-    See https://github.com/vgv/kolbasa/blob/main/docs/Butcher.md for the full description.
-""".trimIndent()

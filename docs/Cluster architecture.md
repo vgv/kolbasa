@@ -318,8 +318,9 @@ managed:
   another version of. A node without the table gets one. So a node that was down, restored from an old backup, or added a minute
   ago catches up by itself. If two copies have different rows with the same revision, the winning row gets a new revision, and
   every copy takes it.
-- **A new cluster gets its map the same way.** A shard that no node has gets a **random** node, in a stable state, on the node
-  with the smallest id. On a new cluster that is all 1024 shards, and the next step copies them to the other nodes.
+- **A new cluster gets its map the same way.** A shard that no node has goes to the node with the fewest shards, in a stable
+  state. Its row is written to the node with the smallest id. On a new cluster that is all 1024 shards: the nodes take turns in
+  the order of their ids, so the map starts out even. The next step copies the rows to the other nodes.
 - **A refresh is cheap when nothing has changed.** It takes an md5 of every copy, computed by the node, and reads the rows only
   of a node whose md5 differs from the map it already has. If a node's `q__shard` can't be read, the refresh fails: a failed
   read is never taken for a missing table.
@@ -344,7 +345,7 @@ The trigger gives the row a new revision, so the clients take it on their next r
 nothing else to run. Two things to keep in mind:
 
 - **Change rows with `update` only.** A row deleted on one node comes back from the other copies, and a row deleted on all of
-  them gets a random node. A row of a shard outside 0..1023 is never read.
+  them goes to the node with the fewest shards. A row of a shard outside 0..1023 is never read.
 - **An edit changes routing, not data.** The messages of shard 17 stay where they are. To move a shard that has messages, use the
   migration protocol, see [Shard migration](#shard-migration).
 
@@ -593,7 +594,7 @@ refuse before changing anything. A copy that lags behind is fine, the newest row
 
 If a node doesn't take the rows, the other nodes do, and the change is in effect: the clients merge the copies, and the new rows
 are the newest. The copy of that node catches up with the next refresh of an application, or with
-`butcher create-or-repair-shard-map`.
+`butcher sync-shards`.
 
 ### Multi-shard migrations
 
@@ -647,7 +648,7 @@ schema-consistency check is the right place to catch it early.
 | A node is **unreachable during `move`** | The move can't drain that node's rows; re-run it once the node is back. Because move is re-runnable, an interruption is harmless. |
 | A node is **unreachable during a topology refresh** | The whole refresh fails, and the client keeps its old map until the next refresh. The error goes to the `TopologyUpdateErrorHandler`, a warning in the log by default. The first refresh, at startup, throws instead: without a map the cluster can't work. |
 | A node **takes no writes** (read-only, disk full) | The refresh reads the map and the new topology is in use. Bringing that node's copy of the map up to date fails, so the refresh ends with an error — a warning in the log by default — and every next refresh tries again. `prepare` and `finalize` write the other nodes and report the failed one. |
-| **Copies of the shard map differ** | Normal for up to one refresh after a change by hand or by butcher. The clients use the newest rows of all copies and bring the copies up to date. With no application running, `butcher create-or-repair-shard-map` does the same. |
+| **Copies of the shard map differ** | Normal for up to one refresh after a change by hand or by butcher. The clients use the newest rows of all copies and bring the copies up to date. With no application running, `butcher sync-shards` does the same. |
 | A **schema statement fails** on a node | The refresh goes on: the new map is in use. The failure goes to the `TopologyUpdateErrorHandler`, a warning in the log by default, also on the first refresh at startup. Every next refresh runs the schema again until it goes through. A direct `cluster.updateTopology()` returns them in its `ClusterSchemaResult` instead. |
 | **Stale cluster topology** (between refreshes) | A client may briefly route by an old map after an operator changes ownership. The protocol tolerates the common cases: produce falls back when the map names a node that no longer exists, `delete()` broadcasts to all nodes for any ids its shard-routing missed, and a migrating shard reads as empty rather than wrong. |
 | **Schema divergence** between nodes | Detected by the schema-consistency check; `move` fails fast rather than copying mismatched tables. Fix by re-running schema generation (or restoring the missing objects) on the lagging node. |
@@ -660,8 +661,10 @@ here is the architectural shape.)
 
 **Expansion — add a node.**
 
-1. Stand up a new PostgreSQL database and add it to the cluster's node list. It joins with its own identity and bucket; it owns no
-   shards yet. Its copy of the shard map appears with the first refresh of a `Cluster` that knows the node.
+1. Stand up a new PostgreSQL database, add its line to the butcher config and run `butcher init-cluster`: the node gets its id,
+   its bucket and a copy of the shard map, see [Butcher.md](Butcher.md#init-cluster). Then add it to the cluster's node list. It
+   owns no shards yet. (A `Cluster` that sees the node first gives it a random id, and creates its copy of the map with its next
+   refresh.)
 2. Create the kolbasa schema (all your queue tables) on the new node, so it can hold data once shards migrate in. Any of three
    ways works — pick whichever fits how your application is wired:
    - **Do nothing — let the `Cluster` do it.** The easiest option *if you supplied the node list as a dynamic supplier*
@@ -698,6 +701,42 @@ here is the architectural shape.)
 
 There is no automatic rebalancer: the operator chooses which shards move where. A balance check can *propose* a
 minimum-movement redistribution, but applying it is a deliberate, operator-driven sequence of migrations.
+
+### From a standalone database to a cluster
+
+A database that a standalone application has used holds messages already, spread over all 1024 shards: a standalone producer
+writes the `shard` column too. Their ids come from bucket `0`, see [Message IDs.md](Message%20IDs.md). Such a database can become
+the first node of a cluster, and new nodes join it the usual way. The order of the steps keeps every message readable:
+
+1. **Find the database's id.** Run `select id from q__node` on it.
+   - If the table is there, the database has an id already: a standalone application gives it a random one. Put that id on its
+     line of the butcher config. Or rename it first, with `update q__node set id = 'node-01'`: nothing refers to the id while the
+     database has never been part of a cluster.
+   - If there is no table, the database has no id yet. Put any id on its line, and `init-cluster` gives it that id.
+2. **Make it a cluster of one node.** Run `butcher init-cluster` with a config of that one line. The node gets every shard, so
+   every message it holds is now in a shard it owns. A database that had an id keeps its bucket, `0`. One without an id gets the
+   lowest bucket its messages don't use, `1`: the ids of its messages stay as they are, and no other node gets bucket `0` while
+   any of them is left.
+3. **Switch every application to `Cluster`**, with this one node. Do it before the first shard moves: a standalone producer
+   writes every shard to this database, and once a shard has moved, consumers read it on the other node only.
+4. **Add the new databases.** Add their lines to the config and run `butcher init-cluster` again. They get their ids, the next
+   free buckets and a copy of the shard map. Then add them to the node list of the applications.
+5. **Move shards to them** with `butcher rebalance-cluster`. A migration moves the messages of a shard together with the shard,
+   see [Shard migration](#shard-migration).
+
+What doesn't work:
+
+- **Setting the database up together with the new nodes in one go.** The shards are spread over all the nodes at once, and its
+  messages of the shards that go to other nodes are never read. butcher warns about this before it asks, see
+  [Butcher.md](Butcher.md#init-cluster).
+- **Merging two standalone databases.** Both hold messages in bucket `0`, so their ids collide, see
+  [Message IDs.md](Message%20IDs.md).
+- **Adding a database with messages to a running cluster.** Its shards belong to other nodes, so its messages are never read.
+
+A standalone database without messages is the same as a new one: set it up together with the others.
+
+From code, step 2 is `ClusterAdmin(mapOf(NodeId("node-01") to dataSource)).initCluster()`, and step 4 is the same call with every
+node.
 
 ---
 

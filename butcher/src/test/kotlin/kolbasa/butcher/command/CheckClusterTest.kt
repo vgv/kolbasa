@@ -22,14 +22,45 @@ class CheckClusterTest : AbstractPostgreSQLTest() {
     lateinit var tempDir: File
 
     @Test
-    fun testNewCluster_NodesGetTheirIdsAndNothingElse() {
-        val result = ButcherCli().subcommands(CheckCluster()).test("check-cluster ${config().absolutePath}")
+    fun testNewCluster_RefusedAndNothingWritten() {
+        val result = ButcherCli().subcommands(CheckCluster()).test("-c ${config().absolutePath} check-cluster")
+
+        // check-cluster gives no ids, it says that the nodes need them first
+        assertEquals(1, result.statusCode, result.output)
+        assertTrue(result.output.contains("Node(s) node-01, node-02, node-03 have no id yet"), result.output)
+        assertTrue(result.output.contains("Initialize the cluster first"), result.output)
+
+        listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema).forEach { node ->
+            assertFalse(hasTable(node, "q__node"))
+            assertFalse(hasTable(node, "q__shard"))
+        }
+    }
+
+    @Test
+    fun testCheckNamedTwiceRunsOnce() {
+        val initialized = ButcherCli().subcommands(InitCluster()).test("-c ${config().absolutePath} init-cluster --yes")
+        assertEquals(0, initialized.statusCode, initialized.output)
+
+        val result = ButcherCli().subcommands(CheckCluster())
+            .test("-c ${config().absolutePath} check-cluster --checks=shard-map,shard-map")
 
         assertEquals(0, result.statusCode, result.output)
-        assertTrue(result.output.contains("Initialized node node-01"), result.output)
-        assertTrue(result.output.contains("no shard belongs to a node of this cluster"), result.output)
-        assertTrue(result.output.contains("no shard map on any node yet"), result.output)
-        assertTrue(result.output.contains("'create-or-repair-shard-map'"), result.output)
+        assertEquals(1, Regex("Shard map:").findAll(result.output).count(), result.output)
+    }
+
+    @Test
+    fun testNewCluster_AfterInitNodes() {
+        val initialized = ButcherCli().subcommands(InitNodes()).test("-c ${config().absolutePath} init-nodes --yes")
+        assertEquals(0, initialized.statusCode, initialized.output)
+
+        // Without a shard map the cluster is not set up yet, whichever checks are asked for: they can't run
+        listOf("", "--checks=schema-consistency").forEach { options ->
+            val result = ButcherCli().subcommands(CheckCluster()).test("-c ${config().absolutePath} check-cluster $options")
+
+            assertEquals(1, result.statusCode, result.output)
+            assertTrue(result.output.contains("There is no shard map on any node. Initialize the cluster first"), result.output)
+            assertFalse(result.output.contains("found something"), result.output)
+        }
 
         listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema).forEach { node ->
             assertTrue(hasTable(node, "q__node"))
@@ -43,11 +74,12 @@ class CheckClusterTest : AbstractPostgreSQLTest() {
         val (first, second, third) = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema).map { nodeIdOf(it) }
 
         val result = ButcherCli().subcommands(CheckCluster())
-            .test("check-cluster --checks=shard-map ${config(first, second, third).absolutePath}")
+            .test("-c ${config(first, second, third).absolutePath} check-cluster --checks=shard-map")
 
         assertEquals(0, result.statusCode, result.output)
         assertTrue(result.output.contains("Shard map: all 3 copies are the same"), result.output)
         assertFalse(result.output.contains("Shard balance"), result.output)
+        assertTrue(result.output.trimEnd().endsWith("All checks passed."), result.output)
     }
 
     private fun nodeIdOf(dataSource: DataSource): String =

@@ -56,8 +56,10 @@ internal table that holds the node's identity), and you never set it by hand. It
 - **Seeding (first init).** The bucket is written once, when a node's `q__node` table is first created. A standalone database
   seeds bucket `0`. In a cluster, each node is instead seeded by its position in the configured node list — `0, 1, 2, …` — so
   freshly initialized cluster nodes normally get **distinct** buckets with no further work. A node that butcher sets up (see
-  [Butcher.md → Node ids](Butcher.md#node-ids)) gets the lowest bucket no other node uses. Seeding only applies to a node that
-  has no `q__node` table yet; a node that already has one keeps whatever bucket it was first given.
+  [Butcher.md → Node ids](Butcher.md#node-ids)) gets the lowest bucket that no other node uses and that no message in the
+  cluster has an id from: a removed node's messages live on in the other nodes with their ids, and keep its bucket taken while
+  any of them is left. Seeding only applies to a node that has no `q__node` table yet; a node that already has one keeps
+  whatever bucket it was first given.
 - **Reconciliation (every `Cluster` start).** Seeding is not enough on its own — two nodes can still end up claiming the same
   bucket, most commonly when a database that was previously run **standalone** (already sitting at bucket `0`) joins a cluster
   whose position-0 node also wants bucket `0`. So each time the `Cluster` object starts, it reads every node's bucket and, if a
@@ -78,4 +80,5 @@ remap (if it happens) only changes the sequence for *future* ids — old rows ke
 > isolated counter), so their existing ids collide. Bucket remapping does not relocate old rows, and `move-data`'s
 > `INSERT ... ON CONFLICT DO NOTHING` would silently drop one side's colliding rows during migration. The "grow into a cluster
 > with no id migration" guarantee applies to taking **one** standalone database and adding fresh nodes around it — not to
-> stitching multiple pre-existing standalone deployments together.
+> stitching multiple pre-existing standalone deployments together. The steps of growing one are in
+> [Cluster architecture.md](Cluster%20architecture.md#from-a-standalone-database-to-a-cluster).

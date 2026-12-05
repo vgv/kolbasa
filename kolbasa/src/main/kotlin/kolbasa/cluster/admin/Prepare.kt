@@ -1,6 +1,5 @@
 package kolbasa.cluster.admin
 
-import kolbasa.cluster.ClusterHelper
 import kolbasa.cluster.Shard
 import kolbasa.cluster.schema.ShardSchema
 import kolbasa.producer.ShardId
@@ -8,13 +7,13 @@ import kolbasa.schema.NodeId
 import javax.sql.DataSource
 
 internal fun prepare(
-    dataSources: List<DataSource>,
+    dataSources: Map<NodeId, DataSource>,
     target: NodeId,
     shards: List<ShardId>,
     progressCallback: ProgressCallback
 ) {
-    val nodes = ClusterHelper.readNodes(dataSources)
-    val initialShards = MoveHelpers.readCompleteShards(nodes)
+    val nodes = ClusterHelpers.readNodes(dataSources)
+    val initialShards = ClusterHelpers.readCompleteShards(nodes)
 
     // Check that target node exists
     if (nodes.none { (node, _) -> node.id == target }) {
@@ -49,13 +48,13 @@ internal fun prepare(
             newRows += newRow
         }
     }
-    MoveHelpers.writeShards(nodes, newRows)
+    ClusterHelpers.writeShards(nodes, newRows)
 
     // Calculate difference between initial and updated shards and notify
-    val updatedShards = MoveHelpers.readShards(nodes).mergedShards
+    val updatedShards = ClusterHelpers.readShards(nodes).mergedShards
     progressCallback.prepareSuccessful(
         shards = shards,
         targetNode = target,
-        shardsDiff = MoveHelpers.calculateShardsDiff(initialShards, updatedShards)
+        shardsDiff = ClusterHelpers.calculateShardsDiff(initialShards, updatedShards)
     )
 }

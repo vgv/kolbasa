@@ -1,9 +1,9 @@
 package kolbasa.cluster.admin.check
 
-import kolbasa.cluster.ClusterHelper
 import kolbasa.cluster.Shard
 import kolbasa.cluster.admin.MigrationStateResult
-import kolbasa.cluster.admin.MoveHelpers
+import kolbasa.cluster.admin.ClusterHelpers
+import kolbasa.schema.NodeId
 import javax.sql.DataSource
 
 /**
@@ -23,9 +23,9 @@ internal class MigrationState(private val shards: Collection<Shard>) {
     }
 
     companion object {
-        fun check(dataSources: List<DataSource>): MigrationStateResult {
-            val nodes = ClusterHelper.readNodes(dataSources)
-            val shards = MoveHelpers.readShards(nodes).mergedShards
+        fun check(dataSources: Map<NodeId, DataSource>): MigrationStateResult {
+            val nodes = ClusterHelpers.readNodes(dataSources)
+            val shards = ClusterHelpers.readShards(nodes).mergedShards
             return MigrationState(shards.values).compute()
         }
     }

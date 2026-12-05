@@ -11,13 +11,13 @@ import kolbasa.cluster.admin.ClusterOperationException
 import kolbasa.producer.ShardId
 
 /**
- * A command that carries a whole plan out, as a loop of the low-level steps
+ * A command that carries a whole plan out, as a loop of the three migration steps
  *
  * What the two of them share: how big a round is, and the refusal to start on top of a migration.
  */
 internal abstract class HighLevelCommand(name: String) : MutatingClusterCommand(name) {
 
-    final override val helpSection = HelpSection.HIGH_LEVEL
+    final override val helpSection = HelpSection.MOVING_SHARDS
 
     protected val shardsPerRound: Int by option("--shards-per-round", metavar = "<n>")
         .int()
@@ -28,7 +28,7 @@ internal abstract class HighLevelCommand(name: String) : MutatingClusterCommand(
         }
 
     /**
-     * Refuses to go on with a shard map that is not complete
+     * Refuses to go on without a shard map, or with one that is not complete
      *
      * The library makes the same refusal, but only after the question. Nobody should be asked to agree to a
      * plan that can't be carried out.
@@ -36,6 +36,9 @@ internal abstract class HighLevelCommand(name: String) : MutatingClusterCommand(
     protected fun refuseIfIncomplete(butcher: ClusterAdmin) {
         val shardMap = butcher.checkShardMap()
 
+        if (shardMap.isMissing) {
+            throw ClusterOperationException.ShardsNotInitializedException()
+        }
         if (!shardMap.isComplete) {
             throw ClusterOperationException.IncompleteShardMapException(
                 shardMap.nodesWithoutTable,
