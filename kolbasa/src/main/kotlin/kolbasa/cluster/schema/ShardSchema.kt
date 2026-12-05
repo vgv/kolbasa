@@ -6,12 +6,19 @@ import kolbasa.schema.Const
 import kolbasa.schema.IdSchema
 import kolbasa.schema.Node
 import kolbasa.schema.NodeId
-import kolbasa.schema.SchemaExtractor
 import kolbasa.utils.Helpers
 import kolbasa.utils.JdbcHelpers.inTransaction
+import kolbasa.utils.JdbcHelpers.readBoolean
+import kolbasa.utils.JdbcHelpers.readIntList
+import kolbasa.utils.JdbcHelpers.readString
+import kolbasa.utils.JdbcHelpers.usePreparedStatement
 import kolbasa.utils.JdbcHelpers.useStatement
 import java.sql.Connection
 import java.sql.Statement
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
 import java.util.*
 import javax.sql.DataSource
 
@@ -31,8 +38,8 @@ internal object ShardSchema {
     const val REVISION_COLUMN_NAME = "revision"
 
     /**
-     * The revision of the rows kolbasa seeds into a new shard table, and of the rows that were there before revisions
-     * existed
+     * The revision of the rows kolbasa adds itself, with a random node: in a new cluster, or for a shard that no node
+     * has. It is less than any real revision, so such a row loses to any row that was ever changed
      */
     const val INITIAL_REVISION = "1970-01-01 00:00:00+00"
 
@@ -59,16 +66,49 @@ internal object ShardSchema {
         )
     """
 
-    private const val READ_SHARD_TABLE_STATEMENT = """
+    val READ_SHARD_TABLE_STATEMENT = """
         select
-            $SHARD_COLUMN_NAME, $PRODUCER_NODE_COLUMN_NAME, $CONSUMER_NODE_COLUMN_NAME, $NEXT_CONSUMER_NODE_COLUMN_NAME
+            $SHARD_COLUMN_NAME,
+            $PRODUCER_NODE_COLUMN_NAME,
+            $CONSUMER_NODE_COLUMN_NAME,
+            $NEXT_CONSUMER_NODE_COLUMN_NAME,
+            $REVISION_COLUMN_NAME
         from
             $SHARD_TABLE_NAME
         where
             $SHARD_COLUMN_NAME between ${ShardId.MIN_SHARD} and ${ShardId.MAX_SHARD}
         order by
             $SHARD_COLUMN_NAME
+    """.trimIndent()
+
+    private const val READ_INVALID_SHARDS_STATEMENT = """
+        select
+            $SHARD_COLUMN_NAME
+        from
+            $SHARD_TABLE_NAME
+        where
+            $SHARD_COLUMN_NAME not between ${ShardId.MIN_SHARD} and ${ShardId.MAX_SHARD}
+        order by
+            $SHARD_COLUMN_NAME
     """
+
+    // The md5 of the rows that READ_SHARD_TABLE_STATEMENT reads: one line per shard, in shard order, the revision in
+    // microseconds. fingerprint() builds the same text in Kotlin, change both together
+    private val READ_SHARD_TABLE_FINGERPRINT_STATEMENT = """
+        select
+            md5(coalesce(string_agg(
+                $SHARD_COLUMN_NAME || ',' ||
+                $PRODUCER_NODE_COLUMN_NAME || ',' ||
+                coalesce($CONSUMER_NODE_COLUMN_NAME, '') || ',' ||
+                coalesce($NEXT_CONSUMER_NODE_COLUMN_NAME, '') || ',' ||
+                (extract(epoch from $REVISION_COLUMN_NAME) * 1000000)::bigint,
+                E'\n' order by $SHARD_COLUMN_NAME
+            ), ''))
+        from
+            $SHARD_TABLE_NAME
+        where
+            $SHARD_COLUMN_NAME between ${ShardId.MIN_SHARD} and ${ShardId.MAX_SHARD}
+    """.trimIndent()
 
     private val CREATE_SET_REVISION_FUNCTION_STATEMENT = """
         create or replace function $SET_REVISION_FUNCTION_NAME() returns trigger
@@ -131,15 +171,10 @@ internal object ShardSchema {
         for each row execute procedure $SET_REVISION_FUNCTION_NAME()
     """.trimIndent()
 
-    // What the catalog has: the table, its revision column (null if there is none), the function's COMMENT, the trigger
+    // What the catalog has: the table, the function's COMMENT, the trigger
     private val READ_SHARD_TABLE_STATE_STATEMENT = """
         select
             to_regclass('$SHARD_TABLE_NAME') is not null as table_exists,
-            (
-                select attnotnull
-                from pg_attribute
-                where attrelid = to_regclass('$SHARD_TABLE_NAME') and attname = '$REVISION_COLUMN_NAME' and not attisdropped
-            ) as revision_not_null,
             obj_description(to_regprocedure('$SET_REVISION_FUNCTION_NAME()'), 'pg_proc') as function_comment,
             exists (
                 select 1
@@ -149,8 +184,8 @@ internal object ShardSchema {
     """.trimIndent()
 
     /**
-     * Creates `q__shard` with its revision trigger, or brings an existing table up to date: adds the revision column to
-     * a table from before revisions, replaces a changed trigger function, restores a missing trigger.
+     * Creates `q__shard` with its revision trigger, or brings an existing table up to date: replaces a changed trigger
+     * function, restores a missing trigger.
      *
      * It checks the catalog first and runs only what is missing, so on an up-to-date table it is one query. All the
      * changes run in one transaction.
@@ -167,7 +202,7 @@ internal object ShardSchema {
     }
 
     private fun createOrUpdateShardTableOnce(dataSource: DataSource) {
-        // One transaction: the 'alter table' lock keeps the other clients out until the trigger is there
+        // One transaction: no other client sees a new table without its trigger
         dataSource.inTransaction { connection ->
             createOrUpdateShardTable(connection)
         }
@@ -182,22 +217,11 @@ internal object ShardSchema {
         connection.useStatement(READ_SHARD_TABLE_STATE_STATEMENT) { resultSet ->
             resultSet.next()
             val tableExists = resultSet.getBoolean("table_exists")
-            val revisionNotNull = resultSet.getBoolean("revision_not_null").takeUnless { resultSet.wasNull() }
             val functionComment = resultSet.getString("function_comment")
             val triggerExists = resultSet.getBoolean("trigger_exists")
 
             if (!tableExists) {
                 statements += CREATE_SHARD_TABLE_STATEMENT
-            } else {
-                // A table from before revisions: add the column and give the existing rows the initial revision
-                if (revisionNotNull == null) {
-                    statements += "alter table $SHARD_TABLE_NAME add column if not exists $REVISION_COLUMN_NAME timestamptz"
-                }
-                if (revisionNotNull != true) {
-                    statements += "update $SHARD_TABLE_NAME set $REVISION_COLUMN_NAME = '$INITIAL_REVISION' " +
-                        "where $REVISION_COLUMN_NAME is null"
-                    statements += "alter table $SHARD_TABLE_NAME alter column $REVISION_COLUMN_NAME set not null"
-                }
             }
 
             if (functionComment != SET_REVISION_FUNCTION_COMMENT_PREFIX + SET_REVISION_FUNCTION_HASH) {
@@ -205,7 +229,7 @@ internal object ShardSchema {
                 statements += COMMENT_SET_REVISION_FUNCTION_STATEMENT
             }
 
-            // The trigger goes last. Before the update above, it would turn the initial revisions back into nulls
+            // The trigger goes last: it needs the table and the function
             if (!triggerExists) {
                 statements += CREATE_SET_REVISION_TRIGGER_STATEMENT
             }
@@ -222,33 +246,23 @@ internal object ShardSchema {
     }
 
     /**
-     * Gives every shard that has no row yet a random node of [nodes].
+     * Gives each of [shardsToFill] that has no row yet a random node of [nodes].
      *
-     * With [initialRevision] the new rows get [INITIAL_REVISION]. This is for seeding a new table: a new cluster has
-     * no messages, nothing depends on these rows yet. Otherwise the trigger gives them the current time.
+     * The new rows get [INITIAL_REVISION]: a random node is a guess, and a guess must lose to any real row, wherever
+     * that row turns up later.
      */
-    fun fillShardTable(dataSource: DataSource, nodes: List<Node>, initialRevision: Boolean = false) {
+    fun fillShardTable(dataSource: DataSource, nodes: List<Node>, shardsToFill: Iterable<Int> = ShardId.SHARDS_RANGE) {
         val shardsPerStatement = 100
-        val statements = ShardId.SHARDS_RANGE.chunked(shardsPerStatement).map { shards ->
-            val values = shards.map { shard ->
+        val statements = shardsToFill.chunked(shardsPerStatement).map { chunk ->
+            val values = chunk.map { shard ->
                 val randomNode = nodes.random()
                 val randomNodeStringId: String = randomNode.id.id
-                if (initialRevision) {
-                    "($shard, '$randomNodeStringId', '$randomNodeStringId', '$INITIAL_REVISION')"
-                } else {
-                    "($shard, '$randomNodeStringId', '$randomNodeStringId')"
-                }
-            }
-
-            val columns = if (initialRevision) {
-                "$SHARD_COLUMN_NAME, $PRODUCER_NODE_COLUMN_NAME, $CONSUMER_NODE_COLUMN_NAME, $REVISION_COLUMN_NAME"
-            } else {
-                "$SHARD_COLUMN_NAME, $PRODUCER_NODE_COLUMN_NAME, $CONSUMER_NODE_COLUMN_NAME"
+                "($shard, '$randomNodeStringId', '$randomNodeStringId', '$INITIAL_REVISION')"
             }
 
             """
                 insert into $SHARD_TABLE_NAME
-                    ($columns)
+                    ($SHARD_COLUMN_NAME, $PRODUCER_NODE_COLUMN_NAME, $CONSUMER_NODE_COLUMN_NAME, $REVISION_COLUMN_NAME)
                 values
                     ${values.joinToString(",")}
                 on conflict do nothing
@@ -261,47 +275,10 @@ internal object ShardSchema {
     }
 
     /**
-     * Whether `q__shard` exists. The catalog answers it, so a failed read is never taken for a missing table
+     * Whether the node has a shard table
      */
     fun shardTableExists(dataSource: DataSource): Boolean {
-        return SchemaExtractor.extractRawSchema(dataSource, setOf(SHARD_TABLE_NAME)).containsKey(SHARD_TABLE_NAME)
-    }
-
-    /**
-     * Looks for the shard table on [nodes], in node order, and stops at the first one that has every shard.
-     *
-     * A node whose check or read fails stops the search with an exception that names the node. A failed read is
-     * not a missing table.
-     */
-    fun findShardTable(nodes: SortedMap<Node, DataSource>): ShardTableSearch {
-        var firstIncomplete: ShardTableSearch.Incomplete? = null
-
-        for ((node, dataSource) in nodes) {
-            val shards = try {
-                if (shardTableExists(dataSource))
-                    readShards(dataSource)
-                else
-                    null
-            } catch (e: Exception) {
-                throw IllegalStateException("Can't read $SHARD_TABLE_NAME on node ${node.id.id}", e)
-            }
-
-            if (shards == null) {
-                continue
-            }
-
-            if (shards.size == ShardId.SHARD_COUNT) {
-                return ShardTableSearch.Complete(node, dataSource, shards)
-            }
-
-            // A complete table on a later node still wins, so go on
-            if (firstIncomplete == null) {
-                firstIncomplete = ShardTableSearch.Incomplete(node, dataSource, shards.size)
-            }
-        }
-
-        // If there isn’t a single incomplete shard table - there is no shard table at all
-        return firstIncomplete ?: ShardTableSearch.Missing
+        return dataSource.readBoolean("select to_regclass('$SHARD_TABLE_NAME') is not null")
     }
 
     fun readShards(dataSource: DataSource): Map<ShardId, Shard> {
@@ -314,18 +291,126 @@ internal object ShardSchema {
                     val producerNode = NodeId(resultSet.getString(PRODUCER_NODE_COLUMN_NAME))
                     val consumerNode = resultSet.getString(CONSUMER_NODE_COLUMN_NAME)?.let { NodeId(it) }
                     val nextConsumerNode = resultSet.getString(NEXT_CONSUMER_NODE_COLUMN_NAME)?.let { NodeId(it) }
+                    val revision = resultSet.getObject(REVISION_COLUMN_NAME, OffsetDateTime::class.java).toInstant()
 
                     shards[shard] = Shard(
                         shard = shard,
                         producerNode = producerNode,
                         consumerNode = consumerNode,
-                        nextConsumerNode = nextConsumerNode
+                        nextConsumerNode = nextConsumerNode,
+                        revision = revision
                     )
                 }
             }
         }
 
         return shards
+    }
+
+    /**
+     * The shard numbers of the rows that [readShards] skips: there are no such shards
+     */
+    fun readInvalidShards(dataSource: DataSource): List<Int> {
+        return dataSource.readIntList(READ_INVALID_SHARDS_STATEMENT)
+    }
+
+    /**
+     * The revision for a change of the shard map that kolbasa makes itself: a simple kind of hybrid logical clock, the
+     * same as in the trigger. It is the current time, or the newest revision of [shards] plus one microsecond,
+     * whichever is later. In whole microseconds, as PostgreSQL keeps it
+     */
+    fun nextRevision(shards: Collection<Shard>, now: Instant = Instant.now()): Instant {
+        val currentTime = now.truncatedTo(ChronoUnit.MICROS)
+        val newestRevision = shards.maxOfOrNull { it.revision } ?: return currentTime
+
+        return maxOf(currentTime, newestRevision.plus(1, ChronoUnit.MICROS))
+    }
+
+    /**
+     * Writes [shards] to the shard table of a node, each row only if the table has no row of that shard, or an older
+     * one. Many clients may write the same rows to the same node at the same moment, the result is the same.
+     *
+     * The trigger keeps the revisions written here: an insert brings its own revision, an update brings a newer one
+     */
+    fun writeShards(dataSource: DataSource, shards: Collection<Shard>) {
+        // In shard order, so that two clients writing the same rows lock them in the same order, without a deadlock
+        val sortedShards = shards.sortedBy { it.shard }
+        val values = sortedShards.joinToString(", ") { "(?, ?, ?, ?, ?)" }
+
+        val sql = """
+            insert into $SHARD_TABLE_NAME
+                ($SHARD_COLUMN_NAME, $PRODUCER_NODE_COLUMN_NAME, $CONSUMER_NODE_COLUMN_NAME, $NEXT_CONSUMER_NODE_COLUMN_NAME,
+                $REVISION_COLUMN_NAME)
+            values
+                $values
+            on conflict ($SHARD_COLUMN_NAME) do update set
+                $PRODUCER_NODE_COLUMN_NAME = excluded.$PRODUCER_NODE_COLUMN_NAME,
+                $CONSUMER_NODE_COLUMN_NAME = excluded.$CONSUMER_NODE_COLUMN_NAME,
+                $NEXT_CONSUMER_NODE_COLUMN_NAME = excluded.$NEXT_CONSUMER_NODE_COLUMN_NAME,
+                $REVISION_COLUMN_NAME = excluded.$REVISION_COLUMN_NAME
+            where
+                $SHARD_TABLE_NAME.$REVISION_COLUMN_NAME < excluded.$REVISION_COLUMN_NAME
+        """.trimIndent()
+
+        dataSource.usePreparedStatement(sql) { preparedStatement ->
+            var index = 1
+            for (shard in sortedShards) {
+                preparedStatement.setInt(index++, shard.shard.id)
+                preparedStatement.setString(index++, shard.producerNode.id)
+                preparedStatement.setString(index++, shard.consumerNode?.id)
+                preparedStatement.setString(index++, shard.nextConsumerNode?.id)
+                preparedStatement.setObject(index++, OffsetDateTime.ofInstant(shard.revision, ZoneOffset.UTC))
+            }
+            preparedStatement.executeUpdate()
+        }
+    }
+
+    /**
+     * One map out of the copies on the nodes: for every shard, the row with the newest revision. If several copies have
+     * that revision, the row of the node with the smallest id
+     */
+    fun mergeShards(copies: SortedMap<Node, Map<ShardId, Shard>>): Map<ShardId, Shard> {
+        val merged = hashMapOf<ShardId, Shard>()
+
+        // In node order, so the row of the node with the smallest id stays if the revisions are equal
+        for (copy in copies.values) {
+            for ((shardId, shard) in copy) {
+                val current = merged[shardId]
+                if (current == null || shard.revision > current.revision) {
+                    merged[shardId] = shard
+                }
+            }
+        }
+
+        return merged
+    }
+
+    /**
+     * The md5 of the shard table, computed by the node. Equal to [fingerprint] of the rows that [readShards] returns,
+     * so a client can tell whether its map is still up to date without reading the rows
+     */
+    fun readFingerprint(dataSource: DataSource): String {
+        return dataSource.readString(READ_SHARD_TABLE_FINGERPRINT_STATEMENT)
+    }
+
+    /**
+     * The md5 that READ_SHARD_TABLE_FINGERPRINT_STATEMENT computes on a node that holds these rows.
+     * Change both together
+     */
+    fun fingerprint(shards: Collection<Shard>): String {
+        val lines = mutableListOf<String>()
+
+        shards.sortedBy { it.shard.id }.forEach { shard ->
+            val shardId = shard.shard.id
+            val producerNode = shard.producerNode.id
+            val consumerNode = shard.consumerNode?.id ?: ""
+            val nextConsumerNode = shard.nextConsumerNode?.id ?: ""
+            val revision = ChronoUnit.MICROS.between(Instant.EPOCH, shard.revision)
+
+            lines += "$shardId,$producerNode,$consumerNode,$nextConsumerNode,$revision"
+        }
+
+        return Helpers.md5Hash(lines.joinToString("\n"))
     }
 
 }

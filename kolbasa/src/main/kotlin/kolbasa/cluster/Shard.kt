@@ -2,13 +2,16 @@ package kolbasa.cluster
 
 import kolbasa.producer.ShardId
 import kolbasa.schema.NodeId
+import java.time.Instant
 import kotlin.random.Random
 
-internal data class Shard(
+internal class Shard(
     val shard: ShardId,
     val producerNode: NodeId,
     val consumerNode: NodeId?,
-    val nextConsumerNode: NodeId?
+    val nextConsumerNode: NodeId?,
+    // A simple kind of hybrid logical clock: close to the time of the last change, but not exactly it.
+    val revision: Instant
 ) {
 
     init {
@@ -20,10 +23,38 @@ internal data class Shard(
         }
     }
 
-    companion object {
-        // 10 bits means that there can be 1024 shards, that is, we can distribute the load across a cluster of 1024 servers
-        const val SHARD_BITS = 10
+    override fun equals(other: Any?): Boolean {
+        return other is Shard &&
+            shard == other.shard &&
+            producerNode == other.producerNode &&
+            consumerNode == other.consumerNode &&
+            nextConsumerNode == other.nextConsumerNode &&
+            revision == other.revision
+    }
 
+    override fun hashCode(): Int {
+        var result = shard.hashCode()
+        result = 31 * result + producerNode.hashCode()
+        result = 31 * result + consumerNode.hashCode()
+        result = 31 * result + nextConsumerNode.hashCode()
+        result = 31 * result + revision.hashCode()
+        return result
+    }
+
+    override fun toString(): String =
+        "shard[${shard.id},${producerNode.id},${consumerNode?.id},${nextConsumerNode?.id},$revision]"
+
+    /**
+     * Whether [other] has the same fields as this row except revision
+     */
+    fun equalsIgnoreRevision(other: Shard): Boolean {
+        return shard == other.shard &&
+            producerNode == other.producerNode &&
+            consumerNode == other.consumerNode &&
+            nextConsumerNode == other.nextConsumerNode
+    }
+
+    companion object {
         fun randomShard(): Int {
             return Random.nextInt(ShardId.MIN_SHARD, ShardId.MAX_SHARD + 1)
         }

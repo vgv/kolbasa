@@ -1,11 +1,13 @@
 package kolbasa.cluster
 
 import kolbasa.test.AbstractPostgreSQLTest
+import kolbasa.cluster.schema.ShardCopies
 import kolbasa.cluster.schema.ShardSchema
 import kolbasa.producer.ShardId
 import kolbasa.queue.PredefinedDataTypes
 import kolbasa.queue.Queue
 import kolbasa.schema.IdSchema
+import kolbasa.schema.Node
 import kolbasa.schema.NodeId
 import kolbasa.utils.JdbcHelpers.readBoolean
 import kolbasa.utils.JdbcHelpers.readInt
@@ -18,9 +20,13 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertDoesNotThrow
 import org.junit.jupiter.api.assertThrows
+import java.sql.Connection
+import java.sql.ResultSet
 import java.sql.Statement
+import java.time.Instant
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import javax.sql.DataSource
 import kotlin.random.Random
 
@@ -75,6 +81,36 @@ class ClusterTest : AbstractPostgreSQLTest() {
     }
 
     @Test
+    fun testUpdateTopology_SameFingerprint_RowsNotReadAgain() {
+        val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
+        val countingNodes = dataSources.associateWith { CountingDataSource(it) }
+        val cluster = Cluster(countingNodes.values.toList(), emptyList())
+
+        // The map is seeded, and every node gets a copy
+        cluster.updateTopology()
+        val readsAfterSeeding = countingNodes.values.sumOf { it.shardTableReads.get() }
+
+        // The map hasn't changed: no node is read, only their md5
+        cluster.updateTopology()
+        assertEquals(readsAfterSeeding, countingNodes.values.sumOf { it.shardTableReads.get() })
+
+        // A hand edit on one node changes its md5, so only that node is read
+        val editedNode = ClusterHelper.readNodes(dataSources).values.last()
+        editedNode.useStatement { statement: Statement ->
+            statement.execute(
+                """
+                update ${ShardSchema.SHARD_TABLE_NAME}
+                set ${ShardSchema.PRODUCER_NODE_COLUMN_NAME} = 'node-x', ${ShardSchema.CONSUMER_NODE_COLUMN_NAME} = 'node-x'
+                where ${ShardSchema.SHARD_COLUMN_NAME} = 5
+                """.trimIndent()
+            )
+        }
+        cluster.updateTopology()
+        assertEquals(readsAfterSeeding + 1, countingNodes.values.sumOf { it.shardTableReads.get() })
+        assertEquals(NodeId("node-x"), cluster.getTopology().shards[ShardId.of(5)]?.producerNode)
+    }
+
+    @Test
     fun testInitCluster_If_Topology_Not_The_Same() {
         val dataSources = mapOf(
             "public" to dataSource,
@@ -95,11 +131,9 @@ class ClusterTest : AbstractPostgreSQLTest() {
         val newProducerConsumerNode = (firstTopology.nodes.keys - currentProducerConsumerNode).random()
         assertNotEquals(currentProducerConsumerNode, newProducerConsumerNode)
 
-        val shardTables = findShardTables(dataSources).filter { foundShardTable ->
-            foundShardTable.numberOfTables > 0
-        }
-        assertEquals(1, shardTables.size)
-        shardTables.first().datasource.useStatement { statement: Statement ->
+        // The map is seeded on the node with the smallest id
+        val shardTableNode = ClusterHelper.readNodes(dataSources.values.toList()).values.first()
+        shardTableNode.useStatement { statement: Statement ->
             val sql = """
                 update
                     ${ShardSchema.SHARD_TABLE_NAME}
@@ -150,41 +184,25 @@ class ClusterTest : AbstractPostgreSQLTest() {
 
     @Test
     fun testInitCluster_If_No_Shard_Table_At_All() {
-        val dataSources = mapOf(
-            "public" to dataSource,
-            FIRST_SCHEMA_NAME to dataSourceFirstSchema,
-            SECOND_SCHEMA_NAME to dataSourceSecondSchema
-        )
+        val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
 
-        val cluster = Cluster(dataSources.values.toList(), emptyList())
+        val cluster = Cluster(dataSources, emptyList())
         cluster.updateTopology()
 
-        // Number of created shard tables
-        val shardTables = findShardTables(dataSources)
-            .filter { foundShardTable ->
-                foundShardTable.numberOfTables > 0
-            }
-
-        // Check that only one shard table was created
-        assertEquals(1, shardTables.size)
-
-        // Check that shard table was created on the node with the smallest id
-        val nodeIdWithShardTable = shardTables.first().nodeId
-        val smallestExistingId = dataSources
-            .mapNotNull { (_, dataSource) ->
-                IdSchema.readNodeInfo(dataSource)
-            }
-            .minOf { it }
-        assertEquals(smallestExistingId.id, nodeIdWithShardTable)
+        // A seeded map, every row with the initial revision, and every node holds a copy of it
+        val shards = cluster.getTopology().shards
+        assertEquals(ShardId.SHARD_COUNT, shards.size)
+        assertTrue(shards.values.all { it.revision == Instant.EPOCH })
+        assertEveryNodeHolds(dataSources, shards)
     }
 
     @Test
-    fun testUpdateTopology_IncompleteShardTable_FilledInPlace() {
+    fun testUpdateTopology_ShardsNoNodeHas_FilledOnTheSmallestNode() {
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
         val nodes = ClusterHelper.readNodes(dataSources)
-        val (first, second, third) = nodes.values.toList()
+        val second = nodes.values.toList()[1]
 
-        // An incomplete table on the second node, not on the one with the smallest id
+        // An incomplete map on the second node, no map anywhere else
         ShardSchema.createOrUpdateShardTable(second)
         ShardSchema.fillShardTable(second, nodes.keys.toList())
         val before = ShardSchema.readShards(second)
@@ -192,45 +210,209 @@ class ClusterTest : AbstractPostgreSQLTest() {
 
         val cluster = Cluster(dataSources, emptyList())
         cluster.updateTopology()
+        val shards = cluster.getTopology().shards
+        assertEquals(ShardId.SHARD_COUNT, shards.size)
 
-        // The table was filled where it is, no new table appeared next to it
-        assertFalse(ShardSchema.shardTableExists(first))
-        assertFalse(ShardSchema.shardTableExists(third))
-        val after = ShardSchema.readShards(second)
-        assertEquals(ShardId.SHARD_COUNT, after.size)
-        assertEquals(after, cluster.getTopology().shards)
+        // The shards that were there kept their nodes: only the missing ones were filled
+        assertEquals(before - deleted, shards - deleted)
 
-        // The shards that were there kept their nodes
-        assertEquals(before - deleted, after - deleted)
+        // The missing ones got the initial revision, and every node holds the whole map
+        assertTrue(shards.filterKeys { it in deleted }.values.all { it.revision == Instant.EPOCH })
+        assertEveryNodeHolds(dataSources, shards)
     }
 
     @Test
-    fun testUpdateTopology_CompleteShardTable_WinsOverIncomplete() {
+    fun testUpdateTopology_TwoMapsWithTheSameRevision_BecomeOne() {
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
         val nodes = ClusterHelper.readNodes(dataSources)
         val (first, second, _) = nodes.values.toList()
 
-        // An incomplete table on the first node, a complete one on the second
-        ShardSchema.createOrUpdateShardTable(first)
-        ShardSchema.fillShardTable(first, nodes.keys.toList())
-        val deleted = deleteRandomShards(first)
+        // Two random maps on two nodes, every row of both with the initial revision
+        val firstMap = seedRandomMap(first, nodes.keys.toList())
+        val secondMap = seedRandomMap(second, nodes.keys.toList())
+        val ties = firstMap.keys.filter { firstMap[it] != secondMap[it] }
+        assertTrue(ties.isNotEmpty())
+
+        val countingNodes = dataSources.map { CountingDataSource(it) }
+        val cluster = Cluster(countingNodes, emptyList())
+        cluster.updateTopology()
+
+        // Every node holds the map of the node with the smallest id
+        val map = ShardSchema.readShards(first)
+        assertEveryNodeHolds(dataSources, map)
+        map.forEach { (shardId, shard) ->
+            assertTrue(shard.equalsIgnoreRevision(firstMap.getValue(shardId)), "$shard")
+        }
+
+        // Only the shards that were different got a new revision
+        assertEquals(ties.toSet(), map.values.filter { it.revision > Instant.EPOCH }.map { it.shard }.toSet())
+
+        // The second update takes the new revisions and changes nothing, the third one reads no rows
+        cluster.updateTopology()
+        assertEveryNodeHolds(dataSources, map)
+        assertEquals(map, cluster.getTopology().shards)
+        val reads = countingNodes.sumOf { it.shardTableReads.get() }
+        cluster.updateTopology()
+        assertEquals(reads, countingNodes.sumOf { it.shardTableReads.get() })
+    }
+
+    @Test
+    fun testUpdateTopology_ClientsWithDifferentNodes_ComeToOneMap() {
+        val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
+        val nodes = ClusterHelper.readNodes(dataSources)
+        val (first, second, third) = nodes.values.toList()
+        dataSources.forEach { seedRandomMap(it, nodes.keys.toList()) }
+
+        // Two clients that know different nodes read at the same moment, before any of them writes. So they pick
+        // different rows: one takes the rows of the first node, the other one the rows of the second
+        val nodesOfOne = ClusterHelper.readNodes(listOf(first, second))
+        val nodesOfAnother = ClusterHelper.readNodes(listOf(second, third))
+        val mapOfOne = ShardCopies.read(nodesOfOne, emptyMap(), null)
+        val mapOfAnother = ShardCopies.read(nodesOfAnother, emptyMap(), null)
+        assertNotEquals(mapOfOne.mergedShards, mapOfAnother.mergedShards)
+        ShardCopies.repair(nodesOfOne, mapOfOne)
+        ShardCopies.repair(nodesOfAnother, mapOfAnother)
+
+        // Their next updates bring both to the same map, the second node they share carries it over
+        val one = Cluster(listOf(first, second), emptyList())
+        val another = Cluster(listOf(second, third), emptyList())
+        repeat(2) {
+            one.updateTopology()
+            another.updateTopology()
+        }
+
+        assertEquals(one.getTopology().shards, another.getTopology().shards)
+        assertEveryNodeHolds(dataSources, one.getTopology().shards)
+    }
+
+    @Test
+    fun testUpdateTopology_MapOnOneNode_EveryNodeGetsACopy() {
+        val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
+        val nodes = ClusterHelper.readNodes(dataSources)
+        val second = nodes.values.toList()[1]
+
+        // The map on one node only, as kolbasa kept it before every node had a copy
         ShardSchema.createOrUpdateShardTable(second)
         ShardSchema.fillShardTable(second, nodes.keys.toList())
+        val map = ShardSchema.readShards(second)
 
         val cluster = Cluster(dataSources, emptyList())
         cluster.updateTopology()
 
-        // The complete table is used, the incomplete one is left as it is
-        assertEquals(ShardSchema.readShards(second), cluster.getTopology().shards)
-        assertEquals(ShardId.SHARD_COUNT - deleted.size, ShardSchema.readShards(first).size)
+        // The same rows, with the same revisions, on every node
+        assertEquals(map, cluster.getTopology().shards)
+        assertEveryNodeHolds(dataSources, map)
+    }
+
+    @Test
+    fun testUpdateTopology_HandEditOnAnyNode_EveryNodeGetsIt() {
+        val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
+        val cluster = Cluster(dataSources, emptyList())
+        cluster.updateTopology()
+
+        // An operator edits the copy on the last node
+        val lastNode = ClusterHelper.readNodes(dataSources).values.last()
+        lastNode.useStatement { statement: Statement ->
+            statement.execute(
+                """
+                update ${ShardSchema.SHARD_TABLE_NAME}
+                set ${ShardSchema.PRODUCER_NODE_COLUMN_NAME} = 'node-x', ${ShardSchema.CONSUMER_NODE_COLUMN_NAME} = 'node-x'
+                where ${ShardSchema.SHARD_COLUMN_NAME} = 17
+                """.trimIndent()
+            )
+        }
+        val editedRow = requireNotNull(ShardSchema.readShards(lastNode)[ShardId.of(17)])
+
+        cluster.updateTopology()
+
+        // The client uses the edit, and every node has it, with the revision the trigger gave it
+        assertEquals(editedRow, cluster.getTopology().shards[ShardId.of(17)])
+        assertEveryNodeHolds(dataSources, cluster.getTopology().shards)
+    }
+
+    @Test
+    fun testUpdateTopology_LaggingCopies_CatchUp() {
+        val nodes = ClusterHelper.readNodes(listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema))
+        val (first, second, third) = nodes.values.toList()
+
+        // A cluster of two nodes for now, with an edit of shard 5 that both of them got
+        val dataSources = mutableListOf(first, second)
+        val cluster = Cluster({ dataSources.toList() }, { emptyList() })
+        cluster.updateTopology()
+        first.useStatement { statement: Statement ->
+            statement.execute(
+                "update ${ShardSchema.SHARD_TABLE_NAME} set ${ShardSchema.PRODUCER_NODE_COLUMN_NAME} = 'node-y', " +
+                    "${ShardSchema.CONSUMER_NODE_COLUMN_NAME} = 'node-y' where ${ShardSchema.SHARD_COLUMN_NAME} = 5"
+            )
+        }
+        cluster.updateTopology()
+        val shard5 = requireNotNull(cluster.getTopology().shards[ShardId.of(5)])
+
+        // The second node lags: the version of shard 5 from before the edit, as after a restore from a backup, and no
+        // shard 7 at all
+        second.useStatement { statement: Statement ->
+            statement.execute("delete from ${ShardSchema.SHARD_TABLE_NAME} where ${ShardSchema.SHARD_COLUMN_NAME} in (5, 7)")
+        }
+        ShardSchema.writeShards(second, listOf(Shard(shard5.shard, NodeId("node-x"), NodeId("node-x"), null, Instant.EPOCH)))
+        // ...and a new node joins, with no copy yet
+        dataSources += third
+
+        cluster.updateTopology()
+
+        // The newer row and the deleted one are back, the new node has the whole map
+        assertEquals(shard5, cluster.getTopology().shards[ShardId.of(5)])
+        assertEveryNodeHolds(listOf(first, second, third), cluster.getTopology().shards)
+    }
+
+    @Test
+    fun testUpdateTopology_NodeRejectsRows_NewTopologyInUseAndOtherNodesRepaired() {
+        val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
+        val nodes = ClusterHelper.readNodes(dataSources)
+        val (first, middle, last) = nodes.values.toList()
+        val middleNode = nodes.keys.toList()[1]
+
+        val cluster = Cluster(dataSources, emptyList())
+        cluster.updateTopology()
+
+        // The middle node can't take any row, a node in read-only mode for example
+        middle.useStatement { statement: Statement ->
+            statement.execute(
+                """
+                create function reject_rows() returns trigger language plpgsql as ${'$'}${'$'}
+                begin raise exception 'The node takes no rows'; end ${'$'}${'$'}
+                """.trimIndent()
+            )
+            statement.execute(
+                "create trigger reject_rows before insert or update on ${ShardSchema.SHARD_TABLE_NAME} " +
+                    "for each row execute procedure reject_rows()"
+            )
+        }
+
+        // An edit on the first node
+        first.useStatement { statement: Statement ->
+            statement.execute(
+                "update ${ShardSchema.SHARD_TABLE_NAME} set ${ShardSchema.PRODUCER_NODE_COLUMN_NAME} = 'node-x', " +
+                    "${ShardSchema.CONSUMER_NODE_COLUMN_NAME} = 'node-x' where ${ShardSchema.SHARD_COLUMN_NAME} = 17"
+            )
+        }
+
+        val exception = assertThrows<IllegalStateException> {
+            cluster.updateTopology()
+        }
+        assertTrue(middleNode.id.id in exception.message.orEmpty(), exception.message)
+
+        // The new topology is in use anyway, and the node after the failed one got the edit
+        val editedRow = requireNotNull(ShardSchema.readShards(first)[ShardId.of(17)])
+        assertEquals(editedRow, cluster.getTopology().shards[ShardId.of(17)])
+        assertEquals(editedRow, ShardSchema.readShards(last)[ShardId.of(17)])
     }
 
     @Test
     fun testUpdateTopology_ShardTableReadFails_OldTopologyStays() {
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
         val nodes = ClusterHelper.readNodes(dataSources)
-        val (firstNode, secondNode, _) = nodes.keys.toList()
-        val (first, second, third) = nodes.values.toList()
+        val secondNode = nodes.keys.toList()[1]
+        val second = nodes.getValue(secondNode)
 
         // The map lives on the second node
         ShardSchema.createOrUpdateShardTable(second)
@@ -252,9 +434,7 @@ class ClusterTest : AbstractPostgreSQLTest() {
         }
         assertTrue(secondNode.id.id in exception.message.orEmpty(), exception.message)
 
-        // No new map anywhere, and the old topology stays
-        assertFalse(ShardSchema.shardTableExists(first), "Node ${firstNode.id.id}")
-        assertFalse(ShardSchema.shardTableExists(third))
+        // The old topology stays
         assertSame(topology, cluster.getTopology())
     }
 
@@ -353,6 +533,21 @@ class ClusterTest : AbstractPostgreSQLTest() {
         assertTrue(cluster.updateTopology().nodes.isEmpty())
     }
 
+    // A shard table of its own, every shard given to a random node, with the initial revision
+    private fun seedRandomMap(dataSource: DataSource, nodes: List<Node>): Map<ShardId, Shard> {
+        ShardSchema.createOrUpdateShardTable(dataSource)
+        ShardSchema.fillShardTable(dataSource, nodes)
+        return ShardSchema.readShards(dataSource)
+    }
+
+    // Every node holds exactly these rows, with these revisions
+    private fun assertEveryNodeHolds(dataSources: List<DataSource>, shards: Map<ShardId, Shard>) {
+        dataSources.forEach { dataSource ->
+            assertEquals(shards, ShardSchema.readShards(dataSource))
+            assertEquals(ShardSchema.fingerprint(shards.values), ShardSchema.readFingerprint(dataSource))
+        }
+    }
+
     // Deletes from 50 to 150 random shards, and returns them
     private fun deleteRandomShards(dataSource: DataSource): Set<ShardId> {
         val shards = ShardId.SHARDS_RANGE.shuffled().take(Random.nextInt(50, 150))
@@ -379,31 +574,26 @@ class ClusterTest : AbstractPostgreSQLTest() {
         return dataSource.readBoolean("select to_regclass('${queue.dbTableName}') is not null")
     }
 
-    private fun findShardTables(dataSources: Map<String, DataSource>): List<FoundShardTable> {
-        return dataSources
-            .map { (schema, dataSource) ->
-                val sql = """
-                    select
-                        count(*)
-                    from
-                        information_schema.tables
-                    where
-                        table_schema='$schema' and
-                        table_name='${ShardSchema.SHARD_TABLE_NAME}'
-                """.trimIndent()
+    // A node that counts how many times the rows of q__shard are read from it
+    private class CountingDataSource(private val delegate: DataSource) : DataSource by delegate {
 
-                val numberOfTables = dataSource.readInt(sql)
-                val thisNodeId = requireNotNull(IdSchema.readNodeInfo(dataSource))
-                FoundShardTable(numberOfTables, thisNodeId.id, schema, dataSource)
+        val shardTableReads = AtomicInteger()
+
+        override fun getConnection(): Connection = CountingConnection(delegate.connection)
+
+        private inner class CountingConnection(private val connection: Connection) : Connection by connection {
+            override fun createStatement(): Statement = CountingStatement(connection.createStatement())
+        }
+
+        private inner class CountingStatement(private val statement: Statement) : Statement by statement {
+            override fun executeQuery(sql: String): ResultSet {
+                if (sql == ShardSchema.READ_SHARD_TABLE_STATEMENT) {
+                    shardTableReads.incrementAndGet()
+                }
+                return statement.executeQuery(sql)
             }
+        }
     }
-
-    private data class FoundShardTable(
-        val numberOfTables: Int,
-        val nodeId: NodeId,
-        val schema: String,
-        val datasource: DataSource
-    )
 
     private companion object {
         // Creates of q__shard in this database that wait for a lock

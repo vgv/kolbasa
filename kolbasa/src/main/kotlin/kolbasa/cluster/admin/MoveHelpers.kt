@@ -1,8 +1,8 @@
 package kolbasa.cluster.admin
 
 import kolbasa.cluster.Shard
-import kolbasa.cluster.schema.ShardSchema
-import kolbasa.cluster.schema.ShardTableSearch
+import kolbasa.cluster.schema.ShardCopies
+import kolbasa.cluster.schema.ShardMap
 import kolbasa.producer.ShardId
 import kolbasa.schema.Node
 import kolbasa.schema.NodeId
@@ -10,11 +10,6 @@ import kolbasa.utils.JdbcHelpers.readString
 import java.util.*
 import java.util.concurrent.ConcurrentHashMap
 import javax.sql.DataSource
-
-internal data class ShardInfo(
-    val shardDataSource: DataSource,
-    val shards: Map<ShardId, Shard>
-)
 
 internal data class SourceAndTargetNodes(
     val sourceNodes: List<DataSource>,
@@ -28,31 +23,96 @@ internal object MoveHelpers {
      */
     private const val MAX_REPORTED_CAUSES = 3
 
-    fun readShards(nodes: SortedMap<Node, DataSource>): ShardInfo {
-        val search: ShardTableSearch = try {
-            ShardSchema.findShardTable(nodes)
+    /**
+     * Reads the shard map from every node and changes nothing, see [ShardCopies.readOnly]
+     */
+    fun readShards(nodes: SortedMap<Node, DataSource>): ShardMap {
+        return reportFailure {
+            ShardCopies.readOnly(nodes)
+        }
+    }
+
+    /**
+     * The rows of the shard tables with a shard number that doesn't exist, see [ShardCopies.readInvalidShards]
+     */
+    fun readInvalidShards(nodes: SortedMap<Node, DataSource>, shardMap: ShardMap): Map<Node, List<Int>> {
+        return reportFailure {
+            ShardCopies.readInvalidShards(nodes, shardMap)
+        }
+    }
+
+    /**
+     * Reads the shard map the same way an application does, see [ShardCopies.read]. It creates what is missing
+     */
+    fun readOrCreateShards(nodes: SortedMap<Node, DataSource>): ShardMap {
+        return reportFailure {
+            ShardCopies.read(nodes, knownShards = emptyMap(), knownFingerprint = null)
+        }
+    }
+
+    /**
+     * Brings the copies on every node up to date, see [ShardCopies.repair]
+     */
+    fun repairShards(nodes: SortedMap<Node, DataSource>, shardMap: ShardMap) {
+        reportFailure {
+            ShardCopies.repair(nodes, shardMap)
+        }
+    }
+
+    /**
+     * Reads the shard map from every node, and changes nothing. Throws if the map is not complete: every node must have a
+     * shard table, and every shard must have a row. Copies may differ: the newest rows are the right ones
+     */
+    fun readCompleteShards(nodes: SortedMap<Node, DataSource>): Map<ShardId, Shard> {
+        val shardMap = readShards(nodes)
+
+        val nodesWithoutTable = nodes.keys.filter { it !in shardMap.copies }.map { it.id }.toSet()
+        val shardsWithoutRow = shardMap.shardsWithoutRow().toSet()
+        if (nodesWithoutTable.isNotEmpty() || shardsWithoutRow.isNotEmpty()) {
+            throw ClusterOperationException.IncompleteShardMapException(nodesWithoutTable, shardsWithoutRow)
+        }
+
+        return shardMap.mergedShards
+    }
+
+    /**
+     * Writes [newRows] to every node, see [ShardCopies.write].
+     *
+     * A node that can't take the rows doesn't stop the others, and the change is in effect once one node has it. Then
+     * this method throws, with the name of the failed node
+     */
+    fun writeShards(nodes: SortedMap<Node, DataSource>, newRows: List<Shard>) {
+        try {
+            ShardCopies.write(nodes, newRows)
         } catch (e: Exception) {
-            val errorMessage = buildString {
-                appendLine(e.message ?: e.toString())
-                e.causeMessages().forEach { cause ->
+            val failedNodes = 1 + e.suppressed.size
+            val outcome = if (failedNodes < nodes.size) {
+                "The other nodes have the change, so it is in effect. Once the failed nodes are back, repair the shard map, " +
+                    "or wait for an application to do it"
+            } else {
+                "No node has the change, so nothing has changed"
+            }
+            throw ClusterOperationException.ExecutionException(describeFailure(e) + outcome)
+        }
+    }
+
+    private fun <T> reportFailure(block: () -> T): T {
+        try {
+            return block()
+        } catch (e: Exception) {
+            throw ClusterOperationException.ExecutionException(describeFailure(e))
+        }
+    }
+
+    // Every failed node: the first one, and the suppressed ones
+    private fun describeFailure(e: Exception): String {
+        return buildString {
+            (listOf<Throwable>(e) + e.suppressed).forEach { failure ->
+                appendLine(failure.message ?: failure.toString())
+                failure.causeMessages().forEach { cause ->
                     appendLine("  Caused by: $cause")
                 }
             }
-            throw ClusterOperationException.ExecutionException(errorMessage)
-        }
-
-        return when (search) {
-            is ShardTableSearch.Complete -> ShardInfo(search.dataSource, search.shards)
-
-            // butcher doesn't fill the table, an application does it on its next topology update
-            is ShardTableSearch.Incomplete -> throw ClusterOperationException.ExecutionException(
-                "Shard table ${ShardSchema.SHARD_TABLE_NAME} on node ${search.node.id.id} has ${search.shardCount} of " +
-                    "${ShardId.SHARD_COUNT} shards. The next topology update of an application fills the missing ones."
-            )
-
-            ShardTableSearch.Missing -> throw ClusterOperationException.ExecutionException(
-                "Initialized shard table ${ShardSchema.SHARD_TABLE_NAME} not found. Is it a Kolbasa cluster?"
-            )
         }
     }
 
@@ -80,7 +140,8 @@ internal object MoveHelpers {
         initialShards.forEach { (shardId, initialShard) ->
             val updatedShard = updatedShards[shardId] ?: throw IllegalStateException("Can't find updated shard ${shardId.id}")
 
-            if (initialShard != updatedShard) {
+            // A row whose revision alone has changed is not a difference
+            if (!initialShard.equalsIgnoreRevision(updatedShard)) {
                 difference += ShardDiff(initialShard.toOwnership(), updatedShard.toOwnership())
             }
         }

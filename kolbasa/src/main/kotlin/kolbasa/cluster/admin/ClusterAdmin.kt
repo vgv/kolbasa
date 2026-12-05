@@ -4,6 +4,7 @@ import kolbasa.cluster.admin.check.MigrationState
 import kolbasa.cluster.admin.check.OrphanTables
 import kolbasa.cluster.admin.check.SchemaConsistency
 import kolbasa.cluster.admin.check.ShardBalance
+import kolbasa.cluster.admin.check.ShardMapState
 import kolbasa.producer.ShardId
 import kolbasa.schema.NodeId
 import javax.sql.DataSource
@@ -83,10 +84,36 @@ class ClusterAdmin(private val nodes: List<DataSource>) {
     fun checkMigrationState(): MigrationStateResult = MigrationState.check(nodes)
 
     /**
+     * Reports how the copies of the shard map on the nodes differ, and the rows that can't be right
+     *
+     * Changes nothing, and works on a cluster that has no shard map yet.
+     */
+    fun checkShardMap(): ShardMapResult = ShardMapState.check(nodes)
+
+    /**
+     * Creates the shard map, or brings its copies up to date – what an application does on every topology update
+     *
+     * A node without a shard table gets one. Every copy gets the newest row of every shard, and a shard that no node has
+     * gets a random node. On a cluster without a shard map that is every shard, so this is how a new map is created.
+     *
+     * A node that takes no rows doesn't stop the others. Then this throws, with the name of that node. Call it again once
+     * the node is back: it does only what is still missing.
+     *
+     * Rows of shards that don't exist, and shards of nodes that are not in the cluster, stay as they are: see
+     * [checkShardMap].
+     *
+     * @return how many rows have changed on every node, zero for a copy that was up to date already
+     */
+    fun createOrRepairShardMap(): Map<NodeId, Int> = createOrRepairShardMap(nodes)
+
+    /**
      * Marks [shards] as migrating to [target], the first of the three migration steps
      *
      * After this the shards are still consumed from where their data is, but new messages are produced to
      * [target]. No data is moved yet – that is [moveData].
+     *
+     * @throws ClusterOperationException.IncompleteShardMapException if the shard map is not complete, see
+     * [createOrRepairShardMap]
      */
     @JvmOverloads
     fun prepareMigration(
@@ -101,6 +128,9 @@ class ClusterAdmin(private val nodes: List<DataSource>) {
      * Copies the rows of every migrating shard to the node that is taking it over, the second migration step
      *
      * Safe to re-run after an interruption: rows already copied are skipped rather than duplicated.
+     *
+     * @throws ClusterOperationException.IncompleteShardMapException if the shard map is not complete, see
+     * [createOrRepairShardMap]
      */
     @JvmOverloads
     fun moveData(
@@ -129,6 +159,8 @@ class ClusterAdmin(private val nodes: List<DataSource>) {
      * to start while any shard is migrating: it finalizes every migrating shard, not only its own, and it
      * will not adopt a migration it did not start.
      *
+     * @throws ClusterOperationException.IncompleteShardMapException if the shard map is not complete, see
+     * [createOrRepairShardMap]
      * @throws ClusterOperationException.MigrationAlreadyInFlightException if a shard is already migrating
      */
     @JvmOverloads
@@ -151,6 +183,8 @@ class ClusterAdmin(private val nodes: List<DataSource>) {
      * of this cluster
      * @throws ClusterOperationException.DrainLastNodeException if [drainedNodes] are all the nodes of this
      * cluster
+     * @throws ClusterOperationException.IncompleteShardMapException if the shard map is not complete, see
+     * [createOrRepairShardMap]
      * @throws ClusterOperationException.MigrationAlreadyInFlightException if a shard is already migrating
      */
     @JvmOverloads
@@ -168,6 +202,9 @@ class ClusterAdmin(private val nodes: List<DataSource>) {
      *
      * Only call it once [moveData] has nothing left to copy: it stops consuming the shards from their old
      * node, and any rows still there would stay unread.
+     *
+     * @throws ClusterOperationException.IncompleteShardMapException if the shard map is not complete, see
+     * [createOrRepairShardMap]
      */
     @JvmOverloads
     fun finalizeMigration(progress: ProgressCallback = ProgressCallback.Ignore) {

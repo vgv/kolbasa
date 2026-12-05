@@ -8,36 +8,70 @@ import kolbasa.producer.ShardId
 import kolbasa.schema.NodeId
 import kolbasa.utils.JdbcHelpers.useStatement
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import java.sql.Statement
+import java.time.Instant
 import kotlin.IllegalStateException
 
 class MoveHelpersTest : AbstractPostgreSQLTest() {
 
     @Test
-    fun testReadShards_Success() {
-        // Create shard table on the second node
+    fun testReadShards_MergesTheCopiesOfEveryNode() {
         val nodes = ClusterHelper.readNodes(listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema))
-        ShardSchema.createOrUpdateShardTable(dataSourceFirstSchema)
-        ShardSchema.fillShardTable(dataSourceFirstSchema, nodes.keys.toList())
-        val expectedShardTable = ShardSchema.readShards(dataSourceFirstSchema)
+        val (first, second, third) = nodes.values.toList()
 
-        // Check that we've found exactly the same shard table
-        val shardInfo = MoveHelpers.readShards(nodes)
-        assertEquals(expectedShardTable, shardInfo.shards)
-        assertEquals(dataSourceFirstSchema, shardInfo.shardDataSource)
+        // The same map on two nodes, the third one has no table yet
+        ShardSchema.createOrUpdateShardTable(first)
+        ShardSchema.fillShardTable(first, nodes.keys.toList())
+        ShardSchema.createOrUpdateShardTable(second)
+        ShardSchema.writeShards(second, ShardSchema.readShards(first).values)
+
+        // An operator edits the copy of the second node, and no application has spread the edit yet
+        second.useStatement { statement: Statement ->
+            statement.execute(
+                "update ${ShardSchema.SHARD_TABLE_NAME} set ${ShardSchema.PRODUCER_NODE_COLUMN_NAME} = 'node-x', " +
+                    "${ShardSchema.CONSUMER_NODE_COLUMN_NAME} = 'node-x' where ${ShardSchema.SHARD_COLUMN_NAME} = 17"
+            )
+        }
+
+        val shardMap = MoveHelpers.readShards(nodes)
+
+        // The second copy has the newest row of every shard
+        assertEquals(ShardSchema.readShards(second), shardMap.mergedShards)
+        assertEquals(NodeId("node-x"), shardMap.mergedShards[ShardId.of(17)]?.producerNode)
+
+        // Reading changes nothing: the first node still has its old row, the third one still has no table
+        assertNotEquals(NodeId("node-x"), ShardSchema.readShards(first)[ShardId.of(17)]?.producerNode)
+        assertFalse(ShardSchema.shardTableExists(third))
+        assertEquals(nodes.keys.toList().take(2), shardMap.copies.keys.toList())
     }
 
     @Test
-    fun testReadShards_Failure() {
-        val nodes = ClusterHelper.readNodes(listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema))
+    fun testReadShards_NewCluster_NothingCreated() {
+        val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
+        val nodes = ClusterHelper.readNodes(dataSources)
 
-        // Without shard table we expect an exception
-        assertThrows<ClusterOperationException.ExecutionException> {
-            MoveHelpers.readShards(nodes)
-        }
+        val shardMap = MoveHelpers.readShards(nodes)
+
+        assertTrue(shardMap.mergedShards.isEmpty())
+        assertTrue(shardMap.copies.isEmpty())
+        dataSources.forEach { assertFalse(ShardSchema.shardTableExists(it)) }
+    }
+
+    @Test
+    fun testReadShards_ShardsNoNodeHas_NotFilled() {
+        val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
+        val nodes = ClusterHelper.readNodes(dataSources)
+        val second = nodes.values.toList()[1]
+        ShardSchema.createOrUpdateShardTable(second)
+        ShardSchema.fillShardTable(second, nodes.keys.toList(), shardsToFill = 0..999)
+
+        assertEquals(1000, MoveHelpers.readShards(nodes).mergedShards.size)
+        assertEquals(1000, ShardSchema.readShards(second).size)
     }
 
     @Test
@@ -55,8 +89,8 @@ class MoveHelpersTest : AbstractPostgreSQLTest() {
         val exception = assertThrows<ClusterOperationException.ExecutionException> {
             MoveHelpers.readShards(nodes)
         }
-        // A failed read must not look like a missing table: that one says "not found" instead
-        assertTrue("Can't read ${ShardSchema.SHARD_TABLE_NAME} on node ${node.id.id}" in exception.message, exception.message)
+        // A failed read must not look like a missing table, that one gets a new map
+        assertTrue("${ShardSchema.SHARD_TABLE_NAME} on node ${node.id.id}" in exception.message, exception.message)
     }
 
     @Test
@@ -86,9 +120,9 @@ class MoveHelpersTest : AbstractPostgreSQLTest() {
     @Test
     fun testCalculateShardsDiff_SameShards() {
         val shards = mapOf(
-            ShardId.of(1) to Shard(ShardId.of(1), NodeId("node1"), NodeId("node1"), null),
-            ShardId.of(2) to Shard(ShardId.of(2), NodeId("node2"), NodeId("node2"), null),
-            ShardId.of(3) to Shard(ShardId.of(3), NodeId("node3"), NodeId("node3"), null),
+            ShardId.of(1) to Shard(ShardId.of(1), NodeId("node1"), NodeId("node1"), null, Instant.EPOCH),
+            ShardId.of(2) to Shard(ShardId.of(2), NodeId("node2"), NodeId("node2"), null, Instant.EPOCH),
+            ShardId.of(3) to Shard(ShardId.of(3), NodeId("node3"), NodeId("node3"), null, Instant.EPOCH),
         )
 
         val updatedShards = buildMap { putAll(shards) } // to create the copy of the map
@@ -98,22 +132,40 @@ class MoveHelpersTest : AbstractPostgreSQLTest() {
     }
 
     @Test
+    fun testCalculateShardsDiff_OnlyRevisionChanged() {
+        val shards = mapOf(
+            ShardId.of(1) to Shard(ShardId.of(1), NodeId("node1"), NodeId("node1"), null, Instant.EPOCH),
+            ShardId.of(2) to Shard(ShardId.of(2), NodeId("node2"), NodeId("node2"), null, Instant.EPOCH),
+        )
+
+        // The same owners with a newer revision
+        val updatedShards = shards.mapValues { (_, shard) ->
+            Shard(shard.shard, shard.producerNode, shard.consumerNode, shard.nextConsumerNode, Instant.now())
+        }
+
+        val diff = MoveHelpers.calculateShardsDiff(shards, updatedShards)
+        assertTrue(diff.isEmpty(), "Diff is not empty: $diff")
+    }
+
+    @Test
     fun testCalculateShardsDiff_DifferentShards() {
         val shards = mapOf(
-            ShardId.of(1) to Shard(ShardId.of(1), NodeId("node1"), NodeId("node1"), null),
-            ShardId.of(2) to Shard(ShardId.of(2), NodeId("node2"), NodeId("node2"), null),
-            ShardId.of(3) to Shard(ShardId.of(3), NodeId("node3"), NodeId("node3"), null),
-            ShardId.of(4) to Shard(ShardId.of(4), NodeId("node4"), NodeId("node4"), null),
-            ShardId.of(5) to Shard(ShardId.of(5), NodeId("node5"), NodeId("node5"), null),
+            ShardId.of(1) to Shard(ShardId.of(1), NodeId("node1"), NodeId("node1"), null, Instant.EPOCH),
+            ShardId.of(2) to Shard(ShardId.of(2), NodeId("node2"), NodeId("node2"), null, Instant.EPOCH),
+            ShardId.of(3) to Shard(ShardId.of(3), NodeId("node3"), NodeId("node3"), null, Instant.EPOCH),
+            ShardId.of(4) to Shard(ShardId.of(4), NodeId("node4"), NodeId("node4"), null, Instant.EPOCH),
+            ShardId.of(5) to Shard(ShardId.of(5), NodeId("node5"), NodeId("node5"), null, Instant.EPOCH),
         )
 
         val randomShardToChange = shards.keys.random()
         val updatedShards = shards.mapValues { (shardNumber, shard) ->
             if (shardNumber == randomShardToChange) {
-                shard.copy(
+                Shard(
+                    shard = shard.shard,
                     producerNode = NodeId("another_node_${shardNumber.id}"),
                     consumerNode = null,
                     nextConsumerNode = NodeId("another_node_${shardNumber.id}"),
+                    revision = shard.revision
                 )
             } else {
                 shard

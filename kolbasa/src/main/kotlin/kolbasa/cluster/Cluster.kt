@@ -1,8 +1,6 @@
 package kolbasa.cluster
 
-import kolbasa.cluster.schema.ShardSchema
-import kolbasa.cluster.schema.ShardTableSearch
-import kolbasa.producer.ShardId
+import kolbasa.cluster.schema.ShardCopies
 import kolbasa.queue.Queue
 import kolbasa.schema.IdSchema
 import kolbasa.schema.Node
@@ -117,9 +115,9 @@ class Cluster(
      * Reads the cluster topology once, right now, and returns when it is done.
      *
      * One call asks every node for its identity, reads the shard ownership map, and – if the cluster has queues –
-     * creates or updates them on every node. If no node has a shard map yet, this method builds one on the node with
-     * the smallest id, which is how a fresh cluster is initialized. If the map lacks some shards, the method adds
-     * them, and the shards that are there keep their nodes.
+     * creates or updates them on every node. Every node keeps a copy of the map, and for every shard the newest row of
+     * all the copies wins. A shard that no node has gets a random node, on the node with the smallest id: that is how
+     * a fresh cluster is initialized. At the end, every node gets the rows its copy lacks.
      *
      * Most applications never call this directly: [ClusterTopologyUpdater] calls it on a schedule. Call it yourself
      * when you have your own scheduler, or when you want the new topology at a known moment instead of waiting for the
@@ -134,7 +132,8 @@ class Cluster(
      * statements go through.
      *
      * Other failures throw, a node that is down for example, or a shard map that can't be read. Then the old topology
-     * stays.
+     * stays. The one exception is a node that can't take the rows of the shard map: that is the last step, so the new
+     * topology is already in use when the method throws, and the next update tries again.
      */
     @Synchronized
     fun updateTopology(): ClusterSchemaResult {
@@ -145,13 +144,17 @@ class Cluster(
         val queues = queuesProvider.get()
 
         val nodes = initNodes(dataSources)
-        val shards = initShards(nodes)
+        // A node that holds exactly our map isn't read, only its md5
+        val shardMap = ShardCopies.read(nodes, topology?.shards ?: emptyMap(), topology?.shardsFingerprint)
         val schemaResult = updateSchema(nodes, queues)
 
-        val newTopology = ClusterTopology(nodes.mapKeys { it.key.id }, shards)
+        val newTopology = ClusterTopology(nodes.mapKeys { it.key.id }, shardMap.mergedShards)
         if (newTopology != topology) {
             topology = newTopology
         }
+
+        // Last: a node that can't take the rows must not keep the new topology out
+        ShardCopies.repair(nodes, shardMap)
 
         return schemaResult
     }
@@ -205,33 +208,6 @@ class Cluster(
         }
 
         return remappedAtLeastOnce
-    }
-
-    private fun initShards(nodes: SortedMap<Node, DataSource>): Map<ShardId, Shard> {
-        when (val search = ShardSchema.findShardTable(nodes)) {
-            // Shard table found, only its schema may need an update
-            is ShardTableSearch.Complete -> {
-                ShardSchema.createOrUpdateShardTable(search.dataSource)
-                return search.shards
-            }
-
-            // The table lacks some shards. Add only them, to this same table, and keep the other rows:
-            // the messages of those shards are already stored on the nodes these rows name.
-            // The new rows get the current time as their revision
-            is ShardTableSearch.Incomplete -> {
-                ShardSchema.createOrUpdateShardTable(search.dataSource)
-                ShardSchema.fillShardTable(search.dataSource, nodes.keys.toList())
-                return ShardSchema.readShards(search.dataSource)
-            }
-
-            // No table anywhere: a new cluster, the map goes to the node with the smallest id
-            ShardTableSearch.Missing -> {
-                val dataSource = nodes.values.first()
-                ShardSchema.createOrUpdateShardTable(dataSource)
-                ShardSchema.fillShardTable(dataSource, nodes.keys.toList(), initialRevision = true)
-                return ShardSchema.readShards(dataSource)
-            }
-        }
     }
 
     private fun updateSchema(nodes: SortedMap<Node, DataSource>, queues: List<Queue<*>>): ClusterSchemaResult {
