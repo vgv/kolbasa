@@ -3,7 +3,7 @@
     {
       "name": "kolbasa.cluster.auto-init.enabled",
       "type": "java.lang.Boolean",
-      "description": "Whether to set the cluster up at startup: every node without an id gets one, and the cluster gets its shard map. A new node that holds messages stops the application.",
+      "description": "Whether to set the cluster up at startup: every node without an id gets one, and the cluster gets its shard map. A node that is not empty stops the application.",
       "defaultValue": false
     },
     {

@@ -51,25 +51,26 @@ class InitClusterPlanRenderTest {
     }
 
     @Test
-    fun testUnsafeNodes() {
+    fun testNonEmptyNodes() {
         // node-01 has messages and an id already, node-02 has messages and no id: both on a cluster without a shard map
         val nodes = InitNodesPlan(
             newNodes = listOf(NewNode(n2, 1, hasMessages = true)),
             initializedNodes = listOf(n1),
-            unsafeNodes = listOf(n2)
+            nonEmptyNodes = listOf(n2)
         )
         val owners = mapOf(ShardId.of(0) to n1, ShardId.of(1) to n2)
-        val plan = InitClusterPlan(nodes, InitShardsPlan(owners, unsafeNodes = listOf(n1, n2)), copiesToSync = 0)
+        val plan = InitClusterPlan(nodes, InitShardsPlan(owners, nonEmptyNodes = listOf(n1, n2)), copiesToSync = 0)
 
         val text = plan.render().renderToText(width = 400)
-        val lines = text.lines().filter { it.contains("has messages") }
+        val lines = text.lines().filter { it.contains("is not empty") }
         assertEquals(2, lines.size, text)
-        assertTrue(lines[0].startsWith("node-01 has messages, and the cluster has no shard map yet."), text)
+        assertTrue(lines[0].startsWith("node-01 is not empty: its queues hold messages. The cluster has no shard map yet"), text)
         assertTrue(!lines[0].contains("message ids"), text)
-        assertTrue(lines[1].startsWith("node-02 has messages, and the cluster has no shard map yet."), text)
+        assertTrue(lines[1].startsWith("node-02 is not empty: its queues hold messages. The cluster has no shard map yet"), text)
         // A new node never gets a bucket that messages have ids from, so the ids are no risk
         assertTrue(!lines[1].contains("message ids"), text)
-        assertTrue(lines[1].endsWith("Initialize the cluster with this node alone first, then add the other nodes."), text)
+        assertTrue(lines[1].contains("Initialize the cluster with this node alone first, then add the other nodes"), text)
+        assertTrue(lines[1].endsWith("Cluster%20architecture.md#from-a-standalone-database-to-a-cluster"), text)
     }
 
     @Test
@@ -78,15 +79,15 @@ class InitClusterPlanRenderTest {
         val nodes = InitNodesPlan(
             newNodes = listOf(NewNode(n3, 2, hasMessages = true)),
             initializedNodes = listOf(n1, n2),
-            unsafeNodes = listOf(n3)
+            nonEmptyNodes = listOf(n3)
         )
         val plan = InitClusterPlan(nodes, InitShardsPlan(emptyMap(), emptyList()), copiesToSync = 1)
 
         val text = plan.render().renderToText(width = 400)
-        assertTrue(text.contains("node-03 has messages but no id yet. Adding it to this cluster is unsafe"), text)
+        assertTrue(text.contains("The shards of this cluster belong to other nodes already, so the messages on node-03"), text)
         assertTrue(!text.contains("alone first"), text)
     }
 
     private fun nodesPlan(newNodes: List<NewNode>, initializedNodes: List<NodeId>) =
-        InitNodesPlan(newNodes, initializedNodes, unsafeNodes = emptyList())
+        InitNodesPlan(newNodes, initializedNodes, nonEmptyNodes = emptyList())
 }

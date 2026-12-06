@@ -34,16 +34,16 @@ internal fun planShards(
 
     // Only a new map decides where the messages already on the nodes belong. In a working cluster that has lost some
     // rows every node holds messages, and that is normal. The target gets the shards of its messages, so it is safe
-    val unsafeNodes = mutableListOf<NodeId>()
+    val nonEmptyNodes = mutableListOf<NodeId>()
     if (nodes.size > 1 && shardMap.mergedShards.isEmpty()) {
         for ((node, dataSource) in nodes) {
             if (node.id != target && ClusterHelpers.hasMessages(dataSource)) {
-                unsafeNodes += node.id
+                nonEmptyNodes += node.id
             }
         }
     }
 
-    return InitShardsPlan(owners, unsafeNodes)
+    return InitShardsPlan(owners, nonEmptyNodes)
 }
 
 /**

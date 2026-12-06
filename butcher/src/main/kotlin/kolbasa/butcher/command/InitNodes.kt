@@ -19,7 +19,7 @@ internal class InitNodes : MutatingClusterCommand(name = "init-nodes") {
         val butcher = butcher()
 
         val plan = butcher.planInitNodes()
-        if (plan.isEmpty) {
+        if (!plan.hasChanges) {
             // Nothing to agree to, and the plan says so itself
             return plan.render()
         }

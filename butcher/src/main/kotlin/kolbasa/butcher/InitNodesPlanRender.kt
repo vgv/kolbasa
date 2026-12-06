@@ -11,7 +11,7 @@ import kolbasa.cluster.admin.InitNodesPlan
  * Presentation only: it belongs to the CLI, and nothing except console output may depend on it.
  */
 internal fun InitNodesPlan.render(): Widget = verticalLayout {
-    if (isEmpty) {
+    if (!hasChanges) {
         cell(TextColors.green("Every node has its id already"))
         return@verticalLayout
     }
@@ -23,12 +23,13 @@ internal fun InitNodesPlan.render(): Widget = verticalLayout {
         cell("${node.id}: has its id already")
     }
 
-    unsafeNodes.forEach { node ->
+    nonEmptyNodes.forEach { node ->
         cell(
             TextColors.yellow(
-                "${node.id} has messages but no id yet. Initializing it together with other nodes is unsafe: its " +
-                    "messages of shards that go to other nodes stay unread. To grow a standalone node into a cluster, " +
-                    "init it alone first, see Butcher.md."
+                "${node.id} is not empty: its queues hold messages. Other nodes will own some or all of the shards: a " +
+                    "new cluster spreads them over all its nodes, and in a working cluster they belong to the other " +
+                    "nodes already. The messages of those shards on ${node.id} will never be read, " +
+                    STANDALONE_TO_CLUSTER_DOC
             )
         )
     }

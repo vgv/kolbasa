@@ -59,8 +59,8 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
      * Like [planInitNodes], it works on nodes without an id. Their shards are worked out for the ids they are listed
      * under, which are the ids they get.
      *
-     * A node that holds messages is not refused. It is in [InitClusterPlan.unsafeNodes] when the cluster has other nodes
-     * as well, and the node gets an id or the cluster gets its first shard map.
+     * A node whose queues are not empty is not refused. It is in [InitClusterPlan.nonEmptyNodes] when the cluster has
+     * other nodes as well, and the node gets an id or the cluster gets its first shard map.
      *
      * @throws ClusterOperationException.NodeIdMismatchException if a node has another id, or a `q__node` table without
      * its row
@@ -79,7 +79,8 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
      * node, it gives that node its id and a copy of the map. On a cluster that is set up already it does nothing, so
      * it is safe to call again. If a step fails, the steps after it don't run: call it again once the cause is fixed.
      *
-     * This doesn't look at [planInitCluster], and sets the cluster up on an unsafe plan as well: read the plan first.
+     * This doesn't look at [planInitCluster], and sets up non-empty nodes as well, see
+     * [InitClusterPlan.nonEmptyNodes]: read the plan first.
      *
      * @throws ClusterOperationException.NodeIdMismatchException if a node has another id, or a `q__node` table without
      * its row. Then nothing is written
@@ -97,8 +98,8 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
      * Like [planInitCluster], and unlike the other methods here, it works on nodes without an id: they are what it
      * reports.
      *
-     * A new node that holds messages is not refused. It is in [InitNodesPlan.unsafeNodes] when the cluster has other
-     * nodes as well.
+     * A new node whose queues are not empty is not refused. It is in [InitNodesPlan.nonEmptyNodes] when the cluster has
+     * other nodes as well.
      *
      * @throws ClusterOperationException.NodeIdMismatchException if a node has another id, or a `q__node` table without
      * its row
@@ -118,8 +119,9 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
      * `q__node` table without its row, no node gets an id: a wrong id means the node list is wrong, and a wrong list
      * must not set up anything.
      *
-     * This doesn't look at [planInitNodes], and gives an unsafe node its id as well: read the plan first. Call this
-     * before a [Cluster][kolbasa.cluster.Cluster] sees the new nodes: a Cluster refuses a node without an id.
+     * This doesn't look at [planInitNodes], and gives a non-empty node its id as well, see [InitNodesPlan.nonEmptyNodes]:
+     * read the plan first. Call this before a [Cluster][kolbasa.cluster.Cluster] sees the new nodes: a Cluster refuses
+     * a node without an id.
      *
      * @return the nodes this call gave an id to. A node that another process set up at the same moment is not among them
      * @throws ClusterOperationException.NodeIdMismatchException if a node has another id, or a `q__node` table without
@@ -216,8 +218,8 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
     /**
      * Reports which node [initShards] would give every shard that has no row on any node. Changes nothing
      *
-     * A node that holds messages is not refused. It is in [InitShardsPlan.unsafeNodes] when the cluster gets its first
-     * shard map and has other nodes as well.
+     * A node whose queues are not empty is not refused. It is in [InitShardsPlan.nonEmptyNodes] when the cluster gets
+     * its first shard map and has other nodes as well.
      */
     fun planInitShards(): InitShardsPlan {
         ClusterHelpers.checkReachable(nodes)
@@ -228,8 +230,8 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
      * Reports which shards [initShards] would give [target]: every shard that has no row on any node, or only [shards].
      * Changes nothing
      *
-     * It refuses the same way as [initShards] with a target does. A node that holds messages is in
-     * [InitShardsPlan.unsafeNodes] when the cluster gets its first shard map, has other nodes as well, and the node is
+     * It refuses the same way as [initShards] with a target does. A node whose queues are not empty is in
+     * [InitShardsPlan.nonEmptyNodes] when the cluster gets its first shard map, has other nodes as well, and the node is
      * not [target].
      *
      * @throws ClusterOperationException.MoveToNonExistingNodeException if [target] is not a node of this cluster
@@ -254,7 +256,8 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
      * A node that takes no rows doesn't stop the others. Then this throws, with the name of that node. The new rows are
      * in effect once one node has them, and [syncShards] brings them to the other nodes once they are back.
      *
-     * This doesn't look at [planInitShards], and gives the shards out on an unsafe plan as well: read the plan first.
+     * This doesn't look at [planInitShards], and gives the shards out when there are non-empty nodes as well, see
+     * [InitShardsPlan.nonEmptyNodes]: read the plan first.
      *
      * @return the node of every shard this call gave one to, read back after the write. Empty when every shard has a
      * row already
@@ -461,8 +464,8 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
          * in the list doesn't matter.
          *
          * On a cluster that is set up already it does nothing, so it is safe to call on every start. Like
-         * [ClusterAdmin.initCluster], this doesn't look at the plan, and sets the cluster up on an unsafe plan as well:
-         * read [planInitCluster] with the same arguments first.
+         * [ClusterAdmin.initCluster], this doesn't look at the plan, and sets up non-empty nodes as well, see
+         * [InitClusterPlan.nonEmptyNodes]: read [planInitCluster] with the same arguments first.
          *
          * @param nodeIdPrefix the start of the id of a new node, before the four digits of its number
          * @throws IllegalStateException if a node has a `q__node` table without its row, or two nodes have the same id.

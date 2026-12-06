@@ -53,7 +53,7 @@ internal class InitShards : MutatingClusterCommand(name = "init-shards") {
         val butcher = butcher()
 
         val plan = if (target == null) butcher.planInitShards() else butcher.planInitShards(target, shards)
-        if (plan.isEmpty) {
+        if (!plan.hasChanges) {
             // Nothing to agree to. Copies that differ are for sync-shards, and the report says so
             return verticalLayout {
                 cell(plan.render())

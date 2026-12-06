@@ -9,6 +9,7 @@ import kolbasa.schema.SchemaHelpers
 import kolbasa.test.AbstractPostgreSQLTest
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.springframework.boot.autoconfigure.AutoConfigurations
@@ -32,7 +33,7 @@ class KolbasaClusterAutoInitTest : AbstractPostgreSQLTest() {
 
                 // The nodes got their ids in the order of the list: another id would fail the plan
                 val nodesById = mapOf(NodeId("node-0001") to dataSourceFirstSchema, NodeId("node-0002") to dataSourceSecondSchema)
-                assertTrue(ClusterAdmin(nodesById).planInitCluster().isEmpty)
+                assertFalse(ClusterAdmin(nodesById).planInitCluster().hasChanges)
             }
     }
 
@@ -54,7 +55,7 @@ class KolbasaClusterAutoInitTest : AbstractPostgreSQLTest() {
                 assertThat(context).hasNotFailed()
 
                 val nodesById = mapOf(NodeId("db-0001") to dataSourceFirstSchema, NodeId("db-0002") to dataSourceSecondSchema)
-                assertTrue(ClusterAdmin(nodesById).planInitCluster().isEmpty)
+                assertFalse(ClusterAdmin(nodesById).planInitCluster().hasChanges)
             }
     }
 
@@ -68,7 +69,7 @@ class KolbasaClusterAutoInitTest : AbstractPostgreSQLTest() {
             .withPropertyValues("kolbasa.cluster.auto-init.enabled=true")
             .run { context ->
                 assertThat(context).hasNotFailed()
-                assertTrue(ClusterAdmin(nodesById).planInitCluster().isEmpty)
+                assertFalse(ClusterAdmin(nodesById).planInitCluster().hasChanges)
             }
     }
 
@@ -84,7 +85,8 @@ class KolbasaClusterAutoInitTest : AbstractPostgreSQLTest() {
                 assertThat(context).hasFailed()
                 val rootCause = generateSequence(context.startupFailure) { it.cause }.last()
                 val message = rootCause.message.orEmpty()
-                assertTrue("These nodes hold messages, but have no id yet: node-0002 (" in message) { "Unexpected: $message" }
+                val expected = "These nodes are not empty, their queues hold messages: node-0002."
+                assertTrue(expected in message) { "Unexpected: $message" }
             }
 
         // Nothing is written: both nodes are still new

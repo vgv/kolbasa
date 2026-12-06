@@ -191,10 +191,11 @@ For ids of your own, set the cluster up once, with [`butcher init-cluster`](Butc
 [from code](Butcher.md#the-same-thing-from-code). The nodes keep these ids, and auto-init only sets up the nodes added
 later.
 
-A new node that holds messages stops the start, and nothing is written. Such a node is a database used without a
-cluster. Once set up, it would keep its messages of the shards that other nodes own, and nobody would read them. The
-error names the node by the id it would get. To grow such a database into a cluster, see
-[Cluster architecture.md](Cluster%20architecture.md#from-a-standalone-database-to-a-cluster).
+The start stops, and nothing is written, if a node is not empty: its queues hold messages, and it has no id yet or
+the cluster has no shard map yet. Such a node is usually a database used without a cluster. Other nodes will own
+some or all of the shards, so the messages of those shards on it will never be read: consumers read a shard only on
+the node that owns it. The error names a node without an id by the id it would get. To grow such a database into a
+cluster, see [Cluster architecture.md](Cluster%20architecture.md#from-a-standalone-database-to-a-cluster).
 
 The nodes are set up only at startup. If `nodes` is a function and returns a new node while the application runs, the
 node is set up on the next start. Until then every topology update fails, and the failure goes to the error handler of

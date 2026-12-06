@@ -66,10 +66,10 @@ class InitNodesTest : AbstractPostgreSQLTest() {
 
         val result = run(answer = "n")
 
-        assertTrue(result.output.contains("node-02 has messages but no id yet"), result.output)
+        assertTrue(result.output.contains("node-02 is not empty: its queues hold messages"), result.output)
         // A warning, not a refusal: the question is still asked
         assertTrue(result.output.contains("3 node(s) will get an id. Continue?"), result.output)
-        assertFalse(result.output.contains("node-01 has messages"), result.output)
+        assertFalse(result.output.contains("node-01 is not empty"), result.output)
     }
 
     @Test

@@ -20,14 +20,16 @@ data class InitClusterPlan(
 ) {
 
     /**
-     * The unsafe nodes of [nodes] and of [shards], each once, in the order of their ids
+     * The nodes of [InitNodesPlan.nonEmptyNodes] and of [InitShardsPlan.nonEmptyNodes], each once, in the order of
+     * their ids
      */
-    val unsafeNodes: List<NodeId> = (nodes.unsafeNodes + shards.unsafeNodes).distinct().sorted()
+    val nonEmptyNodes: List<NodeId> = (nodes.nonEmptyNodes + shards.nonEmptyNodes).distinct().sorted()
 
     /**
-     * True when the cluster is set up already, so [ClusterAdmin.initCluster] has nothing to do
+     * True when [ClusterAdmin.initCluster] would change something: a node gets an id, a shard gets a node, or a copy of
+     * the shard map gets rows. False when the cluster is set up already
      */
-    val isEmpty: Boolean = nodes.isEmpty && shards.isEmpty && copiesToSync == 0
+    val hasChanges: Boolean = nodes.hasChanges || shards.hasChanges || copiesToSync > 0
 }
 
 /**

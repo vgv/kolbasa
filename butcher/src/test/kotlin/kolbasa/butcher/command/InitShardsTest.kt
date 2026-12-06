@@ -92,15 +92,18 @@ class InitShardsTest : AbstractPostgreSQLTest() {
 
         val result = run(answer = "n")
 
-        assertTrue(result.output.contains("node-02 has messages, and the cluster has no shard map yet"), result.output)
+        assertTrue(
+            result.output.contains("node-02 is not empty: its queues hold messages. The cluster has no shard map yet"),
+            result.output
+        )
         // A warning, not a refusal: the question is still asked
         assertTrue(result.output.contains("1024 shard(s) will get a node. Continue?"), result.output)
-        assertFalse(result.output.contains("node-01 has messages"), result.output)
+        assertFalse(result.output.contains("node-01 is not empty"), result.output)
 
         // The node that gets every shard keeps its messages readable
         val target = run("--target=node-02", answer = "n")
         assertTrue(target.output.contains("node-02: gets 1024 shard(s)"), target.output)
-        assertFalse(target.output.contains("has messages"), target.output)
+        assertFalse(target.output.contains("is not empty"), target.output)
     }
 
     @Test

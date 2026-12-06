@@ -265,8 +265,8 @@ class KolbasaAutoConfiguration {
          * [KolbasaClusterSettings.topologyUpdaterOptions], and every next update tries it again.
          *
          * With `kolbasa.cluster.auto-init.enabled=true` it sets the cluster up before the first read: every node without
-         * an id gets one, `node-0001`, `node-0002` and so on, and the cluster gets its shard map. A new node that holds
-         * messages stops the application before anything is written.
+         * an id gets one, `node-0001`, `node-0002` and so on, and the cluster gets its shard map. A node that is not
+         * empty stops the application before anything is written.
          */
         @Bean
         fun kolbasaClusterTopologyUpdater(
@@ -398,8 +398,8 @@ private fun describe(failures: Map<NodeId, SchemaResult>): String {
     }
 }
 
-// kolbasa.cluster.auto-init.enabled=true: every new node gets its id, and the cluster its shard map. A new node that holds
-// messages stops the start before anything is written
+// kolbasa.cluster.auto-init.enabled=true: every new node gets its id, and the cluster its shard map. A node that is not
+// empty stops the start before anything is written
 private fun autoInitClusterIfEnabled(dataSources: List<DataSource>, environment: Environment) {
     val enabled = environment.getProperty(CLUSTER_AUTO_INIT_ENABLED, Boolean::class.javaObjectType, false)
     if (!enabled) {
@@ -407,13 +407,14 @@ private fun autoInitClusterIfEnabled(dataSources: List<DataSource>, environment:
     }
 
     val nodeIdPrefix = environment.getProperty(CLUSTER_AUTO_INIT_NODE_ID_PREFIX, DEFAULT_NODE_ID_PREFIX)
-    val unsafeNodes = ClusterAdmin.planInitCluster(dataSources, nodeIdPrefix).unsafeNodes
-    check(unsafeNodes.isEmpty()) {
-        "Can't set the cluster up at startup. These nodes hold messages, but have no id yet: " +
-            unsafeNodes.joinToString { it.id } + " (the ids they would get, in the order of the node list). Set up, " +
-            "such a node would keep the messages of the shards that other nodes own, and nobody would read them. To " +
-            "grow such a database into a cluster, see \"From a standalone database to a cluster\" in " +
-            "https://github.com/vgv/kolbasa/blob/main/docs/Cluster%20architecture.md#from-a-standalone-database-to-a-cluster"
+    val nonEmptyNodes = ClusterAdmin.planInitCluster(dataSources, nodeIdPrefix).nonEmptyNodes
+    check(nonEmptyNodes.isEmpty()) {
+        "Can't set the cluster up at startup. These nodes are not empty, their queues hold messages: " +
+            nonEmptyNodes.joinToString { it.id } + ". Other nodes will own some or all of the shards: a new cluster " +
+            "spreads them over all its nodes, and in a working cluster they belong to the other nodes already. The " +
+            "messages of those shards on these nodes will never be read. A node without an id yet is named by the id " +
+            "it would get. To grow such a database into a cluster, see \"From a standalone database to a cluster\" " +
+            "in https://github.com/vgv/kolbasa/blob/main/docs/Cluster%20architecture.md#from-a-standalone-database-to-a-cluster"
     }
 
     ClusterAdmin.initCluster(dataSources, nodeIdPrefix)

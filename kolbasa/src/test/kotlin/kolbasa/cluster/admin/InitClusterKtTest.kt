@@ -32,8 +32,8 @@ class InitClusterKtTest : AbstractPostgreSQLTest() {
         assertEquals(listOf(NODE_01, NODE_02, NODE_03), (0..2).map { plan.shards.owners.getValue(ShardId.of(it)) })
         // The new rows go to every copy, so there is nothing to sync
         assertEquals(0, plan.copiesToSync)
-        assertEquals(emptyList<NodeId>(), plan.unsafeNodes)
-        assertFalse(plan.isEmpty)
+        assertEquals(emptyList<NodeId>(), plan.nonEmptyNodes)
+        assertTrue(plan.hasChanges)
         // The plan changes nothing
         dataSources().forEach { node ->
             assertFalse(IdSchema.nodeTableExists(node))
@@ -48,7 +48,7 @@ class InitClusterKtTest : AbstractPostgreSQLTest() {
         assertTrue(admin.checkShardMap().isClean, "${admin.checkShardMap()}")
 
         // Nothing is left to do
-        assertTrue(admin.planInitCluster().isEmpty)
+        assertFalse(admin.planInitCluster().hasChanges)
         val again = admin.initCluster()
         assertEquals(emptyList<NodeId>(), again.initializedNodes)
         assertEquals(emptyMap<ShardId, NodeId>(), again.owners)
@@ -64,7 +64,7 @@ class InitClusterKtTest : AbstractPostgreSQLTest() {
 
         // The new node gets an id and a copy of the map. Every shard has a node already
         assertEquals(listOf(NewNode(NODE_03, Node.MIN_BUCKET + 2, hasMessages = false)), plan.nodes.newNodes)
-        assertTrue(plan.shards.isEmpty)
+        assertFalse(plan.shards.hasChanges)
         assertEquals(1, plan.copiesToSync)
 
         val result = admin.initCluster()
@@ -82,13 +82,13 @@ class InitClusterKtTest : AbstractPostgreSQLTest() {
         DatabaseProducer(dataSourceFirstSchema).send(QUEUE, "message").throwExceptionIfAny()
 
         // Alone, it becomes a cluster of one node, and that is safe
-        assertEquals(emptyList<NodeId>(), ClusterAdmin(mapOf(NODE_02 to dataSourceFirstSchema)).planInitCluster().unsafeNodes)
+        assertEquals(emptyList<NodeId>(), ClusterAdmin(mapOf(NODE_02 to dataSourceFirstSchema)).planInitCluster().nonEmptyNodes)
 
-        // Together with other nodes it is not: both the id and the shard map make it unsafe, and it is named once
+        // Together with other nodes it is not: both the id and the shard map list it, and it is named once
         val plan = ClusterAdmin(threeNodes()).planInitCluster()
-        assertEquals(listOf(NODE_02), plan.nodes.unsafeNodes)
-        assertEquals(listOf(NODE_02), plan.shards.unsafeNodes)
-        assertEquals(listOf(NODE_02), plan.unsafeNodes)
+        assertEquals(listOf(NODE_02), plan.nodes.nonEmptyNodes)
+        assertEquals(listOf(NODE_02), plan.shards.nonEmptyNodes)
+        assertEquals(listOf(NODE_02), plan.nonEmptyNodes)
     }
 
     @Test
@@ -110,7 +110,7 @@ class InitClusterKtTest : AbstractPostgreSQLTest() {
 
         // The new nodes get their numbers in the order of the list
         assertEquals(ids, plan.nodes.newNodes.map { node -> node.id })
-        assertEquals(emptyList<NodeId>(), plan.unsafeNodes)
+        assertEquals(emptyList<NodeId>(), plan.nonEmptyNodes)
         // The plan changes nothing
         dataSources().forEach { node -> assertFalse(IdSchema.nodeTableExists(node)) }
 
@@ -121,7 +121,7 @@ class InitClusterKtTest : AbstractPostgreSQLTest() {
         assertEquals(ids, dataSources().map { node -> IdSchema.findNodeInfo(node)?.id })
 
         // In another order, the nodes keep their ids and nothing is left to do
-        assertTrue(ClusterAdmin.planInitCluster(dataSources().reversed()).isEmpty)
+        assertFalse(ClusterAdmin.planInitCluster(dataSources().reversed()).hasChanges)
         assertEquals(emptyList<NodeId>(), ClusterAdmin.initCluster(dataSources().reversed()).initializedNodes)
     }
 
@@ -160,8 +160,8 @@ class InitClusterKtTest : AbstractPostgreSQLTest() {
         SchemaHelpers.createOrUpdateQueues(dataSourceFirstSchema, QUEUE)
         DatabaseProducer(dataSourceFirstSchema).send(QUEUE, "message").throwExceptionIfAny()
 
-        // The unsafe node is named by the id it gets
-        assertEquals(listOf(NodeId("node-0002")), ClusterAdmin.planInitCluster(dataSources()).unsafeNodes)
+        // The non-empty node is named by the id it gets
+        assertEquals(listOf(NodeId("node-0002")), ClusterAdmin.planInitCluster(dataSources()).nonEmptyNodes)
     }
 
     @Test

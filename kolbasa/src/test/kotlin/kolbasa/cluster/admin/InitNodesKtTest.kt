@@ -31,7 +31,7 @@ class InitNodesKtTest : AbstractPostgreSQLTest() {
         assertNodeInfo(dataSourceFirstSchema, NODE_02, Node.MIN_BUCKET + 1)
 
         // Every node has its id now, so there is nothing left to do
-        assertTrue(admin.planInitNodes().isEmpty)
+        assertFalse(admin.planInitNodes().hasChanges)
         assertEquals(emptyList<NodeId>(), admin.initNodes())
     }
 
@@ -161,8 +161,8 @@ class InitNodesKtTest : AbstractPostgreSQLTest() {
         )
         assertEquals(expected, plan.newNodes)
         assertEquals(listOf(NODE_01), plan.initializedNodes)
-        assertEquals(emptyList<NodeId>(), plan.unsafeNodes)
-        assertFalse(plan.isEmpty)
+        assertEquals(emptyList<NodeId>(), plan.nonEmptyNodes)
+        assertTrue(plan.hasChanges)
         // The plan changes nothing
         assertFalse(IdSchema.nodeTableExists(dataSourceFirstSchema))
         assertFalse(IdSchema.nodeTableExists(dataSourceSecondSchema))
@@ -181,12 +181,12 @@ class InitNodesKtTest : AbstractPostgreSQLTest() {
         // Alone, it becomes a cluster of one node, and that is safe. Its messages keep bucket 0 taken, so it gets the next one
         val alone = ClusterAdmin(mapOf(NODE_02 to dataSourceFirstSchema)).planInitNodes()
         assertEquals(listOf(NewNode(NODE_02, Node.MIN_BUCKET + 1, hasMessages = true)), alone.newNodes)
-        assertEquals(emptyList<NodeId>(), alone.unsafeNodes)
+        assertEquals(emptyList<NodeId>(), alone.nonEmptyNodes)
 
         // Together with another node it is not
         val together = ClusterAdmin(mapOf(NODE_01 to dataSource, NODE_02 to dataSourceFirstSchema)).planInitNodes()
         assertEquals(listOf(false, true), together.newNodes.map { node -> node.hasMessages })
-        assertEquals(listOf(NODE_02), together.unsafeNodes)
+        assertEquals(listOf(NODE_02), together.nonEmptyNodes)
     }
 
     @Test
@@ -201,7 +201,7 @@ class InitNodesKtTest : AbstractPostgreSQLTest() {
         val plan = ClusterAdmin(mapOf(NODE_01 to dataSource, NODE_02 to dataSourceFirstSchema)).planInitNodes()
 
         assertEquals(listOf(false, false), plan.newNodes.map { node -> node.hasMessages })
-        assertEquals(emptyList<NodeId>(), plan.unsafeNodes)
+        assertEquals(emptyList<NodeId>(), plan.nonEmptyNodes)
     }
 
     @Test
