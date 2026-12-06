@@ -173,6 +173,16 @@ On a cluster that is set up it does nothing, so the code can run it on every sta
 node that already holds messages: read `planInitCluster()` first, see
 [Butcher.md → The same thing from code](Butcher.md#the-same-thing-from-code).
 
+If the ids don't matter to you, give only the data sources:
+
+```kotlin
+ClusterAdmin.initCluster(listOf(nodeA, nodeB, nodeC))
+```
+
+A node that has its id keeps it. A new node gets `node-0001`, `node-0002` and so on: the lowest number no id has, the new nodes
+in the order of the list. Another prefix goes in the second argument, `ClusterAdmin.initCluster(nodes, "db-")`, and
+`ClusterAdmin.planInitCluster(nodes)` reports the same thing without writing it.
+
 ### One `Cluster` object per kolbasa cluster
 
 A `Cluster` object represents exactly one kolbasa cluster — the set of PostgreSQL nodes you pass into it. It is a long-lived

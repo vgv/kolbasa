@@ -6,6 +6,7 @@ import kolbasa.cluster.admin.check.SchemaConsistency
 import kolbasa.cluster.admin.check.ShardBalance
 import kolbasa.cluster.admin.check.ShardMapState
 import kolbasa.producer.ShardId
+import kolbasa.schema.IdSchema
 import kolbasa.schema.NodeId
 import javax.sql.DataSource
 
@@ -33,6 +34,9 @@ import javax.sql.DataSource
  * listed under in [nodes], and every other method checks that before anything else. A node without an id fails with
  * [ClusterOperationException.NodesNotInitializedException], a node with another id with
  * [ClusterOperationException.NodeIdMismatchException].
+ *
+ * To set a cluster up without choosing the ids, use [initCluster][Companion.initCluster] with a list of data sources: it
+ * gives the new nodes ids of its own, `node-0001`, `node-0002` and so on.
  *
  * Nothing here holds a connection open, so one instance can be kept for as long as its [nodes] are valid,
  * and all of its methods may be called from several threads at once.
@@ -425,5 +429,69 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
         require(drainedNodes.isNotEmpty()) {
             "Nodes to drain must not be empty"
         }
+    }
+
+    companion object {
+
+        /**
+         * Reports what [initCluster] with these arguments would do. Changes nothing
+         *
+         * The nodes get their ids the same way as in [initCluster]. The rest is the same as in
+         * [ClusterAdmin.planInitCluster]: the plan has the new nodes under the ids they get.
+         *
+         * @throws IllegalStateException if a node has a `q__node` table without its row, or two nodes have the same id
+         * @throws ClusterOperationException.NoFreeBucketException if every bucket is taken by a node, or by messages with
+         * ids from it
+         */
+        @JvmStatic
+        @JvmOverloads
+        fun planInitCluster(dataSources: List<DataSource>, nodeIdPrefix: String = DEFAULT_NODE_ID_PREFIX): InitClusterPlan {
+            requireDataSources(dataSources, nodeIdPrefix)
+            ClusterHelpers.checkReachable(dataSources)
+            return planInitCluster(nodesWithIds(dataSources, nodeIdPrefix))
+        }
+
+        /**
+         * Sets the cluster of [dataSources] up, or brings it up to date, the same way as [ClusterAdmin.initCluster]. The
+         * nodes come without ids: a node that has its id keeps it, and a new node gets one here
+         *
+         * The id of a new node is [nodeIdPrefix] and the lowest free number: `node-0001`, `node-0002` and so on, the new
+         * nodes in the order of [dataSources]. An id that is the prefix and digits takes its number, `node-01` takes 1 as
+         * well. An id with another prefix takes none: a new id can't be the same as it. Once a node has its id, its place
+         * in the list doesn't matter.
+         *
+         * On a cluster that is set up already it does nothing, so it is safe to call on every start. Like
+         * [ClusterAdmin.initCluster], this doesn't look at the plan, and sets the cluster up on an unsafe plan as well:
+         * read [planInitCluster] with the same arguments first.
+         *
+         * @param nodeIdPrefix the start of the id of a new node, before the four digits of its number
+         * @throws IllegalStateException if a node has a `q__node` table without its row, or two nodes have the same id.
+         * Then nothing is written
+         * @throws ClusterOperationException.NodeIdMismatchException if another process gave a new node another id at the
+         * same moment
+         * @throws ClusterOperationException.NoFreeBucketException if every bucket is taken by a node, or by messages with
+         * ids from it
+         */
+        @JvmStatic
+        @JvmOverloads
+        fun initCluster(dataSources: List<DataSource>, nodeIdPrefix: String = DEFAULT_NODE_ID_PREFIX): InitClusterResult {
+            requireDataSources(dataSources, nodeIdPrefix)
+            ClusterHelpers.checkReachable(dataSources)
+            return initCluster(nodesWithIds(dataSources, nodeIdPrefix))
+        }
+
+        private fun requireDataSources(dataSources: List<DataSource>, nodeIdPrefix: String) {
+            require(dataSources.isNotEmpty()) {
+                "Cluster node list must not be empty"
+            }
+
+            val maxPrefixLength = IdSchema.ID_COLUMN_LENGTH - NODE_NUMBER_LENGTH
+            require(nodeIdPrefix.length <= maxPrefixLength) {
+                "Node id prefix is ${nodeIdPrefix.length} characters long, at most $maxPrefixLength are allowed: a node id " +
+                    "is the prefix and $NODE_NUMBER_LENGTH digits, ${IdSchema.ID_COLUMN_LENGTH} characters at most"
+            }
+        }
+
+        private const val DEFAULT_NODE_ID_PREFIX = "node-"
     }
 }

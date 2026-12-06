@@ -71,6 +71,28 @@ class ClusterAdminTest : AbstractPostgreSQLTest() {
     }
 
     @Test
+    fun testUnreachableNodeIsNamedByPlace() {
+        val unreachable = PGSimpleDataSource().apply {
+            serverNames = arrayOf("127.0.0.1")
+            portNumbers = intArrayOf(9)
+            databaseName = "there-is-no-such-database"
+        }
+        val dataSources = listOf(dataSource, unreachable)
+
+        listOf<() -> Unit>({ ClusterAdmin.planInitCluster(dataSources) }, { ClusterAdmin.initCluster(dataSources) })
+            .forEach { method ->
+                val exception = assertThrows<ClusterOperationException.NodesUnreachableException> { method() }
+
+                // The ids are not known yet, so the message names the node by its place in the list
+                assertEquals(emptyList<NodeId>(), exception.nodes)
+                assertTrue("Can't connect to 1 of 2 cluster nodes:\n  node 2 of 2 (" in exception.message, exception.message)
+            }
+
+        // Nothing is written on the node that can be reached
+        assertFalse(IdSchema.nodeTableExists(dataSource))
+    }
+
+    @Test
     fun testChecksWriteNothing_NewCluster() {
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
         // Only the node ids exist, as after init-nodes

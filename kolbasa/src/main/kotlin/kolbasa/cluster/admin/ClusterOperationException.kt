@@ -95,6 +95,12 @@ sealed class ClusterOperationException(override val message: String) : RuntimeEx
                 }).joinToString(separator = "\n")
     )
 
+    /**
+     * Some nodes can't be reached. [message] names every one, with what the connection said
+     *
+     * @property nodes the ids of those nodes. Empty when the nodes come without ids, see
+     * [ClusterAdmin.initCluster][ClusterAdmin.Companion.initCluster]: then [message] names them by their place in the list
+     */
     class NodesUnreachableException(
         val nodes: List<NodeId>,
         message: String

@@ -57,7 +57,7 @@ internal object ClusterHelpers {
         val withoutId = mutableListOf<String>()
 
         for ((index, dataSource) in dataSources.withIndex()) {
-            val name = "node ${index + 1} of ${dataSources.size} ($dataSource)"
+            val name = nodeName(index, dataSources)
 
             if (!IdSchema.nodeTableExists(dataSource)) {
                 withoutId += "$name: there is no ${IdSchema.NODE_TABLE_NAME} table. Initialize the cluster first"
@@ -83,6 +83,15 @@ internal object ClusterHelpers {
             throw IllegalStateException(message.toString())
         }
 
+        throwIfSameIds(namesById)
+
+        return result
+    }
+
+    /**
+     * Throws if two nodes have the same id. [namesById] has the names of the nodes that have each id, see [nodeName]
+     */
+    fun throwIfSameIds(namesById: Map<NodeId, List<String>>) {
         val sameIds = namesById.filterValues { names -> names.size > 1 }
         if (sameIds.isNotEmpty()) {
             val message = StringBuilder("Nodes have the same id:")
@@ -92,8 +101,13 @@ internal object ClusterHelpers {
             message.append("\nTwo data sources point at one database, or a database was copied. Check the cluster")
             throw IllegalStateException(message.toString())
         }
+    }
 
-        return result
+    /**
+     * The name of a node that has no id yet, or whose id is not known: its place in [dataSources], and the data source
+     */
+    fun nodeName(index: Int, dataSources: List<DataSource>): String {
+        return "node ${index + 1} of ${dataSources.size} (${dataSources[index]})"
     }
 
     /**
@@ -364,26 +378,59 @@ internal object ClusterHelpers {
      * the connection said
      */
     fun checkReachable(nodes: Map<NodeId, DataSource>) {
-        val errors = mutableMapOf<NodeId, Exception>()
-        for ((nodeId, dataSource) in nodes) {
-            try {
-                // Any fast query will do: the point is to open a connection
-                dataSource.readString("select 1")
-            } catch (e: Exception) {
-                errors[nodeId] = e
-            }
-        }
-
+        val errors = connectionErrors(nodes)
         if (errors.isEmpty()) {
             return
         }
 
         val unreachable = errors.keys.sorted()
+        val errorsByName = linkedMapOf<String, Exception>()
+        for (nodeId in unreachable) {
+            errorsByName[nodeId.id] = errors.getValue(nodeId)
+        }
+
+        throw ClusterOperationException.NodesUnreachableException(unreachable, unreachableMessage(errorsByName, nodes.size))
+    }
+
+    /**
+     * Checks that every node of [dataSources] can be reached, the same way as for nodes with ids. Changes nothing
+     *
+     * @throws ClusterOperationException.NodesUnreachableException naming every node that can't be reached by its place
+     * in the list, see [nodeName]. Its `nodes` is empty: the ids are not known
+     */
+    fun checkReachable(dataSources: List<DataSource>) {
+        val nodes = linkedMapOf<String, DataSource>()
+        for ((index, dataSource) in dataSources.withIndex()) {
+            nodes[nodeName(index, dataSources)] = dataSource
+        }
+
+        val errors = connectionErrors(nodes)
+        if (errors.isEmpty()) {
+            return
+        }
+
+        throw ClusterOperationException.NodesUnreachableException(emptyList(), unreachableMessage(errors, nodes.size))
+    }
+
+    // The nodes that can't be reached, with what the connection said
+    private fun <K> connectionErrors(nodes: Map<K, DataSource>): Map<K, Exception> {
+        val errors = mutableMapOf<K, Exception>()
+        for ((key, dataSource) in nodes) {
+            try {
+                // Any fast query will do: the point is to open a connection
+                dataSource.readString("select 1")
+            } catch (e: Exception) {
+                errors[key] = e
+            }
+        }
+        return errors
+    }
+
+    private fun unreachableMessage(errorsByName: Map<String, Exception>, nodeCount: Int): String {
         val message = buildString {
-            appendLine("Can't connect to ${unreachable.size} of ${nodes.size} cluster nodes:")
-            for (nodeId in unreachable) {
-                val error = errors.getValue(nodeId)
-                appendLine("  ${nodeId.id}: ${error.message ?: error}")
+            appendLine("Can't connect to ${errorsByName.size} of $nodeCount cluster nodes:")
+            for ((name, error) in errorsByName) {
+                appendLine("  $name: ${error.message ?: error}")
                 // A pool reports a timeout of its own and keeps the real reason as the cause, so without this an
                 // operator reads "request timed out" instead of "connection refused"
                 error.causeMessages().forEach { cause ->
@@ -391,8 +438,7 @@ internal object ClusterHelpers {
                 }
             }
         }
-
-        throw ClusterOperationException.NodesUnreachableException(unreachable, message.trimEnd())
+        return message.trimEnd()
     }
 
     /**
