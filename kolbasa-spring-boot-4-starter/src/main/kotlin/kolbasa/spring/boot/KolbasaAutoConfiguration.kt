@@ -8,6 +8,7 @@ import kolbasa.cluster.ClusterInspector
 import kolbasa.cluster.ClusterMutator
 import kolbasa.cluster.ClusterProducer
 import kolbasa.cluster.ClusterTopologyUpdater
+import kolbasa.cluster.admin.ClusterAdmin
 import kolbasa.consumer.ConsumerOptions
 import kolbasa.consumer.datasource.Consumer
 import kolbasa.consumer.datasource.DatabaseConsumer
@@ -262,6 +263,10 @@ class KolbasaAutoConfiguration {
          * still fails, the application doesn't start either, and the exception lists the statements with their nodes.
          * Later, while the application runs, a failed statement goes to the error handler of
          * [KolbasaClusterSettings.topologyUpdaterOptions], and every next update tries it again.
+         *
+         * With `kolbasa.cluster.auto-init.enabled=true` it sets the cluster up before the first read: every node without
+         * an id gets one, `node-0001`, `node-0002` and so on, and the cluster gets its shard map. A new node that holds
+         * messages stops the application before anything is written.
          */
         @Bean
         fun kolbasaClusterTopologyUpdater(
@@ -269,6 +274,9 @@ class KolbasaAutoConfiguration {
             settings: KolbasaClusterSettings,
             environment: Environment
         ): ClusterTopologyUpdater {
+            // A Cluster refuses a node without an id, and a cluster without a shard map
+            autoInitClusterIfEnabled(settings.nodes.get(), environment)
+
             // The first reads by hand: the updater's start() would only report a failed statement, not stop the
             // application
             val startup = SchemaStartupAttempts.read(environment, SchemaStartupAttempts.CLUSTER_SCHEMA_PREFIX)
@@ -390,6 +398,27 @@ private fun describe(failures: Map<NodeId, SchemaResult>): String {
     }
 }
 
+// kolbasa.cluster.auto-init.enabled=true: every new node gets its id, and the cluster its shard map. A new node that holds
+// messages stops the start before anything is written
+private fun autoInitClusterIfEnabled(dataSources: List<DataSource>, environment: Environment) {
+    val enabled = environment.getProperty(CLUSTER_AUTO_INIT_ENABLED, Boolean::class.javaObjectType, false)
+    if (!enabled) {
+        return
+    }
+
+    val nodeIdPrefix = environment.getProperty(CLUSTER_AUTO_INIT_NODE_ID_PREFIX, DEFAULT_NODE_ID_PREFIX)
+    val unsafeNodes = ClusterAdmin.planInitCluster(dataSources, nodeIdPrefix).unsafeNodes
+    check(unsafeNodes.isEmpty()) {
+        "Can't set the cluster up at startup. These nodes hold messages, but have no id yet: " +
+            unsafeNodes.joinToString { it.id } + " (the ids they would get, in the order of the node list). Set up, " +
+            "such a node would keep the messages of the shards that other nodes own, and nobody would read them. To " +
+            "grow such a database into a cluster, see \"From a standalone database to a cluster\" in " +
+            "https://github.com/vgv/kolbasa/blob/main/docs/Cluster%20architecture.md#from-a-standalone-database-to-a-cluster"
+    }
+
+    ClusterAdmin.initCluster(dataSources, nodeIdPrefix)
+}
+
 // Spring Boot's metrics auto-configurations, the ones that make the MeterRegistry bean. Strings, not classes: an application
 // without Spring Boot's metrics doesn't have these classes. KolbasaMetricsTest checks them against the real classes
 internal const val METRICS_AUTO_CONFIGURATION =
@@ -401,3 +430,8 @@ internal const val COMPOSITE_METER_REGISTRY_AUTO_CONFIGURATION =
 // reason, KolbasaTracingTest checks it against the real class
 internal const val OPEN_TELEMETRY_SDK_AUTO_CONFIGURATION =
     "org.springframework.boot.opentelemetry.autoconfigure.OpenTelemetrySdkAutoConfiguration"
+
+// The properties of the cluster's auto-init. KolbasaAutoConfigurationTest checks them against the metadata file
+internal const val CLUSTER_AUTO_INIT_ENABLED = "kolbasa.cluster.auto-init.enabled"
+internal const val CLUSTER_AUTO_INIT_NODE_ID_PREFIX = "kolbasa.cluster.auto-init.node-id-prefix"
+internal const val DEFAULT_NODE_ID_PREFIX = "node-"

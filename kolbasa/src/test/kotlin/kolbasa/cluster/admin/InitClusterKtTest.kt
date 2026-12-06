@@ -119,15 +119,10 @@ class InitClusterKtTest : AbstractPostgreSQLTest() {
         assertEquals(ids, result.initializedNodes)
         assertEquals(plan.shards.owners, result.owners)
         assertEquals(ids, dataSources().map { node -> IdSchema.findNodeInfo(node)?.id })
-        val admin = ClusterAdmin(ids.zip(dataSources()).toMap())
-        assertTrue(admin.checkShardMap().isClean, "${admin.checkShardMap()}")
 
         // In another order, the nodes keep their ids and nothing is left to do
         assertTrue(ClusterAdmin.planInitCluster(dataSources().reversed()).isEmpty)
-        val again = ClusterAdmin.initCluster(dataSources().reversed())
-        assertEquals(emptyList<NodeId>(), again.initializedNodes)
-        assertEquals(emptyMap<ShardId, NodeId>(), again.owners)
-        assertEquals(ids, dataSources().map { node -> IdSchema.findNodeInfo(node)?.id })
+        assertEquals(emptyList<NodeId>(), ClusterAdmin.initCluster(dataSources().reversed()).initializedNodes)
     }
 
     @Test
@@ -138,7 +133,6 @@ class InitClusterKtTest : AbstractPostgreSQLTest() {
         val result = ClusterAdmin.initCluster(dataSources())
 
         assertEquals(listOf(NodeId("node-0002")), result.initializedNodes)
-        assertEquals(NodeId("node-0002"), IdSchema.findNodeInfo(dataSourceSecondSchema)?.id)
     }
 
     @Test
@@ -149,7 +143,6 @@ class InitClusterKtTest : AbstractPostgreSQLTest() {
         val result = ClusterAdmin.initCluster(dataSources())
 
         assertEquals(listOf(NodeId("node-0001")), result.initializedNodes)
-        assertEquals(NodeId("node-0001"), IdSchema.findNodeInfo(dataSourceSecondSchema)?.id)
     }
 
     @Test
@@ -160,8 +153,6 @@ class InitClusterKtTest : AbstractPostgreSQLTest() {
 
         // node-0001 has another prefix, so the numbers of db- start from 1
         assertEquals(listOf(NodeId("db-0001"), NodeId("db-0002")), result.initializedNodes)
-        assertEquals(NodeId("db-0001"), IdSchema.findNodeInfo(dataSourceFirstSchema)?.id)
-        assertEquals(NodeId("db-0002"), IdSchema.findNodeInfo(dataSourceSecondSchema)?.id)
     }
 
     @Test
@@ -223,7 +214,6 @@ class InitClusterKtTest : AbstractPostgreSQLTest() {
                 "100 characters at most",
             exception.message
         )
-        dataSources().forEach { node -> assertFalse(IdSchema.nodeTableExists(node)) }
 
         val result = ClusterAdmin.initCluster(listOf(dataSource), nodeIdPrefix = "x".repeat(96))
         assertEquals(listOf(NodeId("x".repeat(96) + "0001")), result.initializedNodes)

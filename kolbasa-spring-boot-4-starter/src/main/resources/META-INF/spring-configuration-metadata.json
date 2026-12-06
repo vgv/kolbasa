@@ -1,6 +1,18 @@
 {
   "properties": [
     {
+      "name": "kolbasa.cluster.auto-init.enabled",
+      "type": "java.lang.Boolean",
+      "description": "Whether to set the cluster up at startup: every node without an id gets one, and the cluster gets its shard map. A new node that holds messages stops the application.",
+      "defaultValue": false
+    },
+    {
+      "name": "kolbasa.cluster.auto-init.node-id-prefix",
+      "type": "java.lang.String",
+      "description": "The start of the id of a new node, before the four digits of its number: node-0001, node-0002 and so on. Used only with kolbasa.cluster.auto-init.enabled.",
+      "defaultValue": "node-"
+    },
+    {
       "name": "kolbasa.cluster.schema.startup-attempts",
       "type": "java.lang.Integer",
       "description": "How many times to try the schema of the cluster queues at startup, at least 1. If the last try fails too, the application does not start.",

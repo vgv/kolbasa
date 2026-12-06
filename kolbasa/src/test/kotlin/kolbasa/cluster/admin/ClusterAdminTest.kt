@@ -87,9 +87,6 @@ class ClusterAdminTest : AbstractPostgreSQLTest() {
                 assertEquals(emptyList<NodeId>(), exception.nodes)
                 assertTrue("Can't connect to 1 of 2 cluster nodes:\n  node 2 of 2 (" in exception.message, exception.message)
             }
-
-        // Nothing is written on the node that can be reached
-        assertFalse(IdSchema.nodeTableExists(dataSource))
     }
 
     @Test

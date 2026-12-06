@@ -62,7 +62,12 @@ class KolbasaAutoConfigurationTest {
                 "$prefix.startup-retry-delay" to SchemaStartupAttempts.DEFAULT_RETRY_DELAY
             )
         }
-        val read = switches + startup
+        // And the auto-init of the cluster, off by default
+        val autoInit = listOf(
+            CLUSTER_AUTO_INIT_ENABLED to "false",
+            CLUSTER_AUTO_INIT_NODE_ID_PREFIX to DEFAULT_NODE_ID_PREFIX
+        )
+        val read = switches + startup + autoInit
 
         assertEquals(read, described)
     }
