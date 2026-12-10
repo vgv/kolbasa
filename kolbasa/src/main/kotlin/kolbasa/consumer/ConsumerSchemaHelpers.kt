@@ -58,7 +58,7 @@ internal object ConsumerSchemaHelpers {
             whereClauses += shards.asWhereClause
         }
         receiveOptions.filter?.let { filter ->
-            whereClauses += filter.toSqlClause()
+            whereClauses += "(${filter.toSqlClause()})"
         }
 
         // ----------------------------------------------------------
