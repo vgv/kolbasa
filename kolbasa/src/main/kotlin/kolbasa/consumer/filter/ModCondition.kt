@@ -53,4 +53,15 @@ class ModBuilder internal constructor(
      */
     @JvmSynthetic
     infix fun eq(remainder: Long): Condition = Filter.mod(field, divisor, remainder)
+
+    /**
+     * Completes a `mod` condition by adding an `Int` remainder.
+     *
+     * Convenience overload for Kotlin callers with `Int`-typed variables so they don't have to call `.toLong()`.
+     * Java callers do not see this method and use [Filter.mod] instead.
+     *
+     * @param remainder expected remainder
+     */
+    @JvmSynthetic
+    infix fun eq(remainder: Int): Condition = eq(remainder.toLong())
 }

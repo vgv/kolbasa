@@ -88,6 +88,20 @@ internal class FilterTest {
     }
 
     @Test
+    fun testMod_IntVariables() {
+        val intDivisor = 10
+        val intRemainder = 3
+
+        val expected = ModCondition(longField, 10L, 3L)
+
+        assertEquals(expected, longField mod intDivisor eq intRemainder)
+        assertEquals(expected, mod(longField, intDivisor, intRemainder))
+
+        assertEquals(expected, longField mod intDivisor eq 3L)
+        assertEquals(expected, longField mod 10L eq intRemainder)
+    }
+
+    @Test
     fun testLike() {
         val expected = LikeCondition(strField, "asd")
         val actual = strField like "asd"
