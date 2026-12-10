@@ -9,6 +9,7 @@ import kolbasa.consumer.filter.Filter.isNull
 import kolbasa.consumer.filter.Filter.less
 import kolbasa.consumer.filter.Filter.lessEq
 import kolbasa.consumer.filter.Filter.like
+import kolbasa.consumer.filter.Filter.mod
 import kolbasa.consumer.filter.Filter.nativeSql
 import kolbasa.consumer.filter.Filter.neq
 import kolbasa.consumer.filter.Filter.oneOf
@@ -19,6 +20,7 @@ import org.junit.jupiter.api.Test
 internal class FilterTest {
 
     private val strField = MetaField.ofString("str_value")
+    private val longField = MetaField.ofLong("long_value")
 
     @Test
     fun testEq() {
@@ -74,6 +76,15 @@ internal class FilterTest {
         val actual = strField between "a" and "b"
 
         assertEquals(expected, actual)
+    }
+
+    @Test
+    fun testMod() {
+        val expected = ModCondition(longField, 10L, 3L)
+
+        assertEquals(expected, longField mod 10L eq 3L)
+        assertEquals(expected, longField.mod(10L).eq(3L))
+        assertEquals(expected, mod(longField, 10L, 3L))
     }
 
     @Test
