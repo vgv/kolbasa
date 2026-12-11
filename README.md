@@ -40,13 +40,13 @@ version 10 and above.
 
 ## How to add Kolbasa into your project
 ```groovy
-implementation "io.github.vgv:kolbasa:0.234.0"
+implementation "io.github.vgv:kolbasa:0.244.0"
 ```
 
 ### OpenTelemetry (optional)
 To trace sends and receives with OpenTelemetry, add one more artifact, with the same version as `kolbasa`:
 ```groovy
-implementation "io.github.vgv:kolbasa-opentelemetry:0.234.0"
+implementation "io.github.vgv:kolbasa-opentelemetry:0.244.0"
 ```
 It needs OpenTelemetry 1.12 or newer and works with the version your application already has.
 
@@ -61,7 +61,7 @@ Kolbasa.setTracing(new OpenTelemetryTracing(openTelemetry));
 ### Spring Boot
 In a Spring Boot 4 application, add the starter, with the same version. It brings `kolbasa` along:
 ```groovy
-implementation "io.github.vgv:kolbasa-spring-boot-4-starter:0.234.0"
+implementation "io.github.vgv:kolbasa-spring-boot-4-starter:0.244.0"
 ```
 
 Then describe your queues in one bean:
