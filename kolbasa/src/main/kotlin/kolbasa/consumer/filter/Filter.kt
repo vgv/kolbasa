@@ -194,6 +194,97 @@ object Filter {
     // -------------------------------------------------------------------------------------------
 
     /**
+     * PostgreSQL `mod` function.
+     *
+     * Usage is the same as in SQL:
+     * ```kotlin
+     * USER_ID mod 10 eq 3
+     * // or
+     * USER_ID.mod(10).eq(3)
+     * ```
+     * means `mod(meta_user_id, 10) = 3`
+     *
+     * Supports integer meta-fields (`Byte`, `Short`, `Int`, `Long`, `BigInteger`).
+     * The divisor must be non-zero.
+     *
+     * USER_ID is just a meta-field, declared something like this
+     * ```kotlin
+     * val USER_ID = MetaField.ofLong("user_id")
+     * ```
+     */
+    @JvmSynthetic // to hide this method from Java users, they don't need this infix version
+    infix fun MetaField<out Number>.mod(divisor: Long): ModBuilder = ModBuilder(this, divisor)
+
+    /**
+     * PostgreSQL `mod` function.
+     *
+     * Convenience overload for Kotlin callers with `Int`-typed variables (e.g. partition counts and indices) so they
+     * don't have to call `.toLong()`.
+     *
+     * Usage is the same as in SQL:
+     * ```kotlin
+     * val partitions: Int = 10
+     * val index: Int = 3
+     * USER_ID mod partitions eq index
+     * ```
+     * means `mod(meta_user_id, 10) = 3`
+     *
+     * Supports integer meta-fields (`Byte`, `Short`, `Int`, `Long`, `BigInteger`).
+     * The divisor must be non-zero.
+     */
+    @JvmSynthetic // to hide this method from Java users, they don't need this infix version
+    infix fun MetaField<out Number>.mod(divisor: Int): ModBuilder = mod(divisor.toLong())
+
+    /**
+     * PostgreSQL `mod` function.
+     *
+     * Note: This method is primarily for Java users. Kotlin callers can use either this form
+     * (`mod(USER_ID, divisor = 10, remainder = 3)`) or the infix form (`USER_ID mod 10 eq 3`).
+     *
+     * Usage is the same as in SQL:
+     *
+     * ```java
+     * mod(USER_ID, 10, 3);
+     * ```
+     *
+     * means `mod(meta_user_id, 10) = 3`
+     *
+     * Supports integer meta-fields (`Byte`, `Short`, `Int`, `Long`, `BigInteger`).
+     * The divisor must be non-zero.
+     *
+     * USER_ID is just a meta-field, declared something like this
+     * ```java
+     * static final MetaField<Long> USER_ID = MetaField.ofLong("user_id");
+     * ```
+     */
+    @JvmStatic
+    fun mod(field: MetaField<out Number>, divisor: Long, remainder: Long): Condition =
+        ModCondition(field, divisor, remainder)
+
+    /**
+     * PostgreSQL `mod` function.
+     *
+     * Convenience overload for Kotlin callers with `Int`-typed variables (e.g. partition counts and indices) so they
+     * don't have to call `.toLong()` (Java widens `int` to `long` automatically and uses the `Long` overload).
+     *
+     * Usage is the same as in SQL:
+     * ```kotlin
+     * val partitions: Int = 10
+     * val index: Int = 3
+     * mod(USER_ID, partitions, index)
+     * ```
+     * means `mod(meta_user_id, 10) = 3`
+     *
+     * Supports integer meta-fields (`Byte`, `Short`, `Int`, `Long`, `BigInteger`).
+     * The divisor must be non-zero.
+     */
+    @JvmSynthetic // Java widens int to long automatically and uses the Long overload
+    fun mod(field: MetaField<out Number>, divisor: Int, remainder: Int): Condition =
+        mod(field, divisor.toLong(), remainder.toLong())
+
+    // -------------------------------------------------------------------------------------------
+
+    /**
      * PostgreSQL `like` operator.
      *
      * Usage is the same as in SQL:

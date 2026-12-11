@@ -234,8 +234,8 @@ consumer.receive(
 )
 ```
 
-The available filter conditions are `eq`, `neq`, `greater`, `greaterEq`, `less`, `lessEq`, `between`, `like` (strings), `oneOf`, 
-`isNull`, `isNotNull`. Conditions combine with `and` / `or` / `not`, which are members of `Condition` (`a and b` and `!a` in 
+The available filter conditions are `eq`, `neq`, `greater`, `greaterEq`, `less`, `lessEq`, `between`, `mod` (integer fields),
+`like` (strings), `oneOf`, `isNull`, `isNotNull`. Conditions combine with `and` / `or` / `not`, which are members of `Condition` (`a and b` and `!a` in 
 Kotlin; `a.and(b)` and `a.not()` in Java). For an expression the DSL doesn't cover, `nativeSql` takes a raw SQL pattern 
 referencing your meta-fields (use with care — it is not type-safe).
 
