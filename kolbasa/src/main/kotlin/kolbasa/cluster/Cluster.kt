@@ -184,7 +184,7 @@ class Cluster(
     // A shard without a node can't be routed. Only an operator knows which node holds its messages, if any
     private fun checkComplete(shardMap: ShardMap) {
         check(shardMap.mergedShards.isNotEmpty()) {
-            "There is no shard map on any node. Initialize the cluster first"
+            "There is no shard map on any node. " + ClusterHelpers.INITIALIZE_CLUSTER_HINT
         }
 
         val shardsWithoutRow = shardMap.shardsWithoutRow()

@@ -55,12 +55,14 @@ internal object ClusterHelpers {
         val result = sortedMapOf<Node, DataSource>()
         val namesById = sortedMapOf<NodeId, MutableList<String>>()
         val withoutId = mutableListOf<String>()
+        var withoutTable = 0
 
         for ((index, dataSource) in dataSources.withIndex()) {
             val name = nodeName(index, dataSources)
 
             if (!IdSchema.nodeTableExists(dataSource)) {
-                withoutId += "$name: there is no ${IdSchema.NODE_TABLE_NAME} table. Initialize the cluster first"
+                withoutId += "$name: there is no ${IdSchema.NODE_TABLE_NAME} table"
+                withoutTable++
                 continue
             }
 
@@ -79,6 +81,9 @@ internal object ClusterHelpers {
             val message = StringBuilder("Nodes without an id:")
             for (line in withoutId) {
                 message.append("\n  ").append(line)
+            }
+            if (withoutTable > 0) {
+                message.append("\n").append(INITIALIZE_CLUSTER_HINT)
             }
             throw IllegalStateException(message.toString())
         }
@@ -455,6 +460,13 @@ internal object ClusterHelpers {
 
         return messages.toList() - listOfNotNull(message)
     }
+
+    /**
+     * What to do with a cluster that is not set up yet, for the errors of [Cluster][kolbasa.cluster.Cluster]
+     */
+    const val INITIALIZE_CLUSTER_HINT = "Initialize the cluster first, with ClusterAdmin.initCluster(): see " +
+        "\"Enabling cluster mode in code\" in " +
+        "https://github.com/vgv/kolbasa/blob/main/docs/Cluster%20architecture.md#enabling-cluster-mode-in-code"
 
     /**
      * A cause chain is usually two or three deep; a longer one is noise in an error message

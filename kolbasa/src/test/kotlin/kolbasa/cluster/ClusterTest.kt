@@ -224,7 +224,12 @@ class ClusterTest : AbstractPostgreSQLTest() {
             cluster.updateTopology()
         }
 
-        assertEquals("There is no shard map on any node. Initialize the cluster first", exception.message)
+        assertEquals(
+            "There is no shard map on any node. Initialize the cluster first, with ClusterAdmin.initCluster(): see " +
+                "\"Enabling cluster mode in code\" in " +
+                "https://github.com/vgv/kolbasa/blob/main/docs/Cluster%20architecture.md#enabling-cluster-mode-in-code",
+            exception.message
+        )
         assertFalse(cluster.hasTopology())
         // No node gets a shard table or the queue
         dataSources.forEach { node ->

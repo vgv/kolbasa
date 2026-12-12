@@ -47,7 +47,9 @@ class ClusterHelpersTest : AbstractPostgreSQLTest() {
         assertEquals(
             "Nodes without an id:\n" +
                 "  node 2 of 3 ($dataSourceFirstSchema): q__node has no active row. Check the cluster\n" +
-                "  node 3 of 3 ($dataSourceSecondSchema): there is no q__node table. Initialize the cluster first",
+                "  node 3 of 3 ($dataSourceSecondSchema): there is no q__node table\n" +
+                "Initialize the cluster first, with ClusterAdmin.initCluster(): see \"Enabling cluster mode in code\" in " +
+                "https://github.com/vgv/kolbasa/blob/main/docs/Cluster%20architecture.md#enabling-cluster-mode-in-code",
             exception.message
         )
         assertNull(IdSchema.findNodeInfo(dataSourceFirstSchema))
