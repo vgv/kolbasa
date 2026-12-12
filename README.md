@@ -388,6 +388,21 @@ Example: [PipeExample](examples/src/main/kotlin/kolbasa/example/PipeExample.kt)
 
 `./gradlew example -Pname=PipeExample`
 
+### Cluster
+When one PostgreSQL server is not enough, a cluster spreads the queues over several servers, the nodes. Every message
+belongs to one of 1024 shards, and every shard belongs to one node. A producer sends a message to the node of its
+shard, and a consumer reads from every node, one at a time.
+
+Set the cluster up once, with `ClusterAdmin.initCluster(nodes)` or `butcher init-cluster`. Then build a `Cluster` over
+the nodes and start a `ClusterTopologyUpdater` on it: it reads what node holds what shard, and reads it again every
+minute. `ClusterProducer` and `ClusterConsumer` work like their single-server twins.
+
+Example: [ClusterExample](examples/src/main/kotlin/kolbasa/example/ClusterExample.kt)
+
+`./gradlew example -Pname=ClusterExample`
+
+How a cluster works, and how to add or remove nodes: [Cluster architecture.md](docs/Cluster%20architecture.md).
+
 
 ## Documentation
 
