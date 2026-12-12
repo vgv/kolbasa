@@ -53,6 +53,57 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
     }
 
     /**
+     * Runs [checks], all of them by default, and returns what they found. Changes nothing
+     *
+     * Every check is a method of its own as well, see [ClusterCheck]. Unlike them, this refuses a cluster that has no
+     * shard map on any node: such a cluster is not set up yet, and there is nothing to check.
+     *
+     * @throws ClusterOperationException.ShardsNotInitializedException if there is no shard map on any node, see
+     * [initCluster]
+     */
+    @JvmOverloads
+    fun checkCluster(checks: Set<ClusterCheck> = ClusterCheck.entries.toSet()): CheckResult {
+        ClusterHelpers.checkReachable(nodes)
+        return checkCluster(nodes, checks)
+    }
+
+    /**
+     * Reports queue tables whose structure differs between nodes, or that are missing on some of them
+     */
+    fun checkSchemaConsistency(): SchemaConsistencyResult {
+        ClusterHelpers.checkReachable(nodes)
+        return SchemaConsistency.check(nodes)
+    }
+
+    /**
+     * Reports DLQ and archive tables left behind on a node whose main queue table is gone
+     */
+    fun checkOrphanTables(): OrphanTablesResult {
+        ClusterHelpers.checkReachable(nodes)
+        return OrphanTables.check(nodes)
+    }
+
+    /**
+     * Reports shards that are still mid-migration, which is what an interrupted move leaves behind
+     */
+    fun checkMigrationState(): MigrationStateResult {
+        ClusterHelpers.checkReachable(nodes)
+        return MigrationState.check(nodes)
+    }
+
+    /**
+     * Reports how the copies of the shard map on the nodes differ, and the rows that can't be right
+     *
+     * Changes nothing, and works on a cluster that has no shard map yet.
+     */
+    fun checkShardMap(): ShardMapResult {
+        ClusterHelpers.checkReachable(nodes)
+        return ShardMapState.check(nodes)
+    }
+
+    // -------------------------------------------------------------------------------------------
+
+    /**
      * Reports what [initCluster] would do: which nodes get an id, which shards get a node, and how many copies of the
      * shard map get rows from the others. Changes nothing
      *
@@ -91,6 +142,8 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
         ClusterHelpers.checkReachable(nodes)
         return initCluster(nodes)
     }
+
+    // -------------------------------------------------------------------------------------------
 
     /**
      * Reports which nodes [initNodes] would give an id, and with which bucket. Changes nothing
@@ -134,86 +187,7 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
         return initNodes(nodes)
     }
 
-    /**
-     * Runs [checks], all of them by default, and returns what they found. Changes nothing
-     *
-     * Every check is a method of its own as well, see [ClusterCheck]. Unlike them, this refuses a cluster that has no
-     * shard map on any node: such a cluster is not set up yet, and there is nothing to check.
-     *
-     * @throws ClusterOperationException.ShardsNotInitializedException if there is no shard map on any node, see
-     * [initCluster]
-     */
-    @JvmOverloads
-    fun checkCluster(checks: Set<ClusterCheck> = ClusterCheck.entries.toSet()): CheckResult {
-        ClusterHelpers.checkReachable(nodes)
-        return checkCluster(nodes, checks)
-    }
-
-    /**
-     * Reports how the shards are spread across the nodes, and a minimum-movement rebalance if they are uneven
-     */
-    fun checkShardBalance(): ShardBalanceResult {
-        ClusterHelpers.checkReachable(nodes)
-        return ShardBalance.check(nodes)
-    }
-
-    /**
-     * Reports what the cluster would look like with [drainedNodes] holding nothing, and the moves that get
-     * it there
-     *
-     * Reads like [checkShardBalance] and changes nothing. [ShardBalanceResult.currentDistribution] shows
-     * [drainedNodes] with everything they hold now, [ShardBalanceResult.proposedMoves] names the nodes that
-     * would take those shards over.
-     *
-     * Only the shards of [drainedNodes] are proposed, spread over the remaining nodes as evenly as they go.
-     * The nodes that stay are left alone, so the cluster can be uneven afterwards.
-     *
-     * [drainedNodes] must not be empty.
-     *
-     * @throws ClusterOperationException.DrainUnknownNodeException if a node in [drainedNodes] is not a member
-     * of this cluster
-     * @throws ClusterOperationException.DrainLastNodeException if [drainedNodes] are all the nodes of this
-     * cluster
-     */
-    fun planDrainNodes(drainedNodes: Set<NodeId>): ShardBalanceResult {
-        requireNodesToDrain(drainedNodes)
-        ClusterHelpers.checkReachable(nodes)
-        return ShardBalance.check(nodes, drainedNodes)
-    }
-
-    /**
-     * Reports queue tables whose structure differs between nodes, or that are missing on some of them
-     */
-    fun checkSchemaConsistency(): SchemaConsistencyResult {
-        ClusterHelpers.checkReachable(nodes)
-        return SchemaConsistency.check(nodes)
-    }
-
-    /**
-     * Reports DLQ and archive tables left behind on a node whose main queue table is gone
-     */
-    fun checkOrphanTables(): OrphanTablesResult {
-        ClusterHelpers.checkReachable(nodes)
-        return OrphanTables.check(nodes)
-    }
-
-    /**
-     * Reports shards that are still mid-migration, which is what an interrupted move leaves behind
-     */
-    fun checkMigrationState(): MigrationStateResult {
-        ClusterHelpers.checkReachable(nodes)
-        return MigrationState.check(nodes)
-    }
-
-    /**
-     * Reports how the copies of the shard map on the nodes differ, and the rows that can't be right
-     *
-     * Changes nothing, and works on a cluster that has no shard map yet.
-     */
-    fun checkShardMap(): ShardMapResult {
-        ClusterHelpers.checkReachable(nodes)
-        return ShardMapState.check(nodes)
-    }
+    // -------------------------------------------------------------------------------------------
 
     /**
      * Reports which node [initShards] would give every shard that has no row on any node. Changes nothing
@@ -284,6 +258,8 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
         return initShards(nodes, target, shards)
     }
 
+    // -------------------------------------------------------------------------------------------
+
     /**
      * Brings the copies of the shard map on the nodes up to date, the way an application does on every topology update
      *
@@ -304,6 +280,106 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
         ClusterHelpers.checkReachable(nodes)
         return syncShards(nodes)
     }
+
+    // -------------------------------------------------------------------------------------------
+
+    /**
+     * Reports how the shards are spread across the nodes, and a minimum-movement rebalance if they are uneven
+     */
+    fun checkShardBalance(): ShardBalanceResult {
+        ClusterHelpers.checkReachable(nodes)
+        return ShardBalance.check(nodes)
+    }
+
+    /**
+     * Evens the shards out across the cluster, [shardsPerRound] of them at a time
+     *
+     * [checkShardBalance]'s plan, carried out instead of printed. While the plan has anything in it, this
+     * prepares a batch of at most [shardsPerRound] shards, moves their rows, finalizes them and reads the
+     * plan again. Every round is [prepareMigration], [moveData] and [finalizeMigration] in that order, and
+     * [progress] reports each one.
+     *
+     * [shardsPerRound] is a decision about pause, not about speed. A shard between prepare and finalize is
+     * consumed by no node, so its messages wait for the rows to arrive. A round of ten leaves 1% of the
+     * queue unread at a time, a round of a thousand leaves all of it. On the other hand, every round costs
+     * its own prepare and finalize.
+     *
+     * An interrupted run leaves the finished rounds done and the running one mid-migration.
+     * [checkMigrationState] reports it, [moveData] and [finalizeMigration] complete it. This also refuses
+     * to start while any shard is migrating: it finalizes every migrating shard, not only its own, and it
+     * will not adopt a migration it did not start.
+     *
+     * @throws ClusterOperationException.ShardsNotInitializedException if there is no shard map on any node, see
+     * [initCluster]
+     * @throws ClusterOperationException.IncompleteShardMapException if the shard map is not complete, see
+     * [initShards] and [syncShards]
+     * @throws ClusterOperationException.MigrationAlreadyInFlightException if a shard is already migrating
+     */
+    @JvmOverloads
+    fun rebalanceCluster(shardsPerRound: Int, progress: ProgressCallback = ProgressCallback.Ignore) {
+        ClusterHelpers.checkReachable(nodes)
+        rebalance(nodes, drainedNodes = emptySet(), shardsPerRound = shardsPerRound, progressCallback = progress)
+    }
+
+    // -------------------------------------------------------------------------------------------
+
+    /**
+     * Reports what the cluster would look like with [drainedNodes] holding nothing, and the moves that get
+     * it there
+     *
+     * Reads like [checkShardBalance] and changes nothing. [ShardBalanceResult.currentDistribution] shows
+     * [drainedNodes] with everything they hold now, [ShardBalanceResult.proposedMoves] names the nodes that
+     * would take those shards over.
+     *
+     * Only the shards of [drainedNodes] are proposed, spread over the remaining nodes as evenly as they go.
+     * The nodes that stay are left alone, so the cluster can be uneven afterwards.
+     *
+     * [drainedNodes] must not be empty.
+     *
+     * @throws ClusterOperationException.DrainUnknownNodeException if a node in [drainedNodes] is not a member
+     * of this cluster
+     * @throws ClusterOperationException.DrainLastNodeException if [drainedNodes] are all the nodes of this
+     * cluster
+     */
+    fun planDrainNodes(drainedNodes: Set<NodeId>): ShardBalanceResult {
+        requireNodesToDrain(drainedNodes)
+        ClusterHelpers.checkReachable(nodes)
+        return ShardBalance.check(nodes, drainedNodes)
+    }
+
+    /**
+     * Moves everything [drainedNodes] own onto the other nodes, [shardsPerRound] shards at a time
+     *
+     * What [planDrainNodes] proposes, carried out the way [rebalanceCluster] carries out a balance plan. Pause,
+     * interruption and a migration already in flight all work the same way there.
+     *
+     * It ends when [drainedNodes] own nothing: nothing is produced to them and nothing is consumed from
+     * them. Only their shards are moved, so the cluster can be left uneven. [rebalanceCluster] is what evens it out.
+     *
+     * [drainedNodes] must not be empty.
+     *
+     * @throws ClusterOperationException.DrainUnknownNodeException if a node in [drainedNodes] is not a member
+     * of this cluster
+     * @throws ClusterOperationException.DrainLastNodeException if [drainedNodes] are all the nodes of this
+     * cluster
+     * @throws ClusterOperationException.ShardsNotInitializedException if there is no shard map on any node, see
+     * [initCluster]
+     * @throws ClusterOperationException.IncompleteShardMapException if the shard map is not complete, see
+     * [initShards] and [syncShards]
+     * @throws ClusterOperationException.MigrationAlreadyInFlightException if a shard is already migrating
+     */
+    @JvmOverloads
+    fun drainNodes(
+        drainedNodes: Set<NodeId>,
+        shardsPerRound: Int,
+        progress: ProgressCallback = ProgressCallback.Ignore
+    ) {
+        requireNodesToDrain(drainedNodes)
+        ClusterHelpers.checkReachable(nodes)
+        rebalance(nodes, drainedNodes, shardsPerRound = shardsPerRound, progressCallback = progress)
+    }
+
+    // -------------------------------------------------------------------------------------------
 
     /**
      * Marks [shards] as migrating to [target], the first of the three migration steps
@@ -347,68 +423,6 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
     }
 
     /**
-     * Evens the shards out across the cluster, [shardsPerRound] of them at a time
-     *
-     * [checkShardBalance]'s plan, carried out instead of printed. While the plan has anything in it, this
-     * prepares a batch of at most [shardsPerRound] shards, moves their rows, finalizes them and reads the
-     * plan again. Every round is [prepareMigration], [moveData] and [finalizeMigration] in that order, and
-     * [progress] reports each one.
-     *
-     * [shardsPerRound] is a decision about pause, not about speed. A shard between prepare and finalize is
-     * consumed by no node, so its messages wait for the rows to arrive. A round of ten leaves 1% of the
-     * queue unread at a time, a round of a thousand leaves all of it. On the other hand, every round costs
-     * its own prepare and finalize.
-     *
-     * An interrupted run leaves the finished rounds done and the running one mid-migration.
-     * [checkMigrationState] reports it, [moveData] and [finalizeMigration] complete it. This also refuses
-     * to start while any shard is migrating: it finalizes every migrating shard, not only its own, and it
-     * will not adopt a migration it did not start.
-     *
-     * @throws ClusterOperationException.ShardsNotInitializedException if there is no shard map on any node, see
-     * [initCluster]
-     * @throws ClusterOperationException.IncompleteShardMapException if the shard map is not complete, see
-     * [initShards] and [syncShards]
-     * @throws ClusterOperationException.MigrationAlreadyInFlightException if a shard is already migrating
-     */
-    @JvmOverloads
-    fun rebalanceCluster(shardsPerRound: Int, progress: ProgressCallback = ProgressCallback.Ignore) {
-        ClusterHelpers.checkReachable(nodes)
-        rebalance(nodes, drainedNodes = emptySet(), shardsPerRound = shardsPerRound, progressCallback = progress)
-    }
-
-    /**
-     * Moves everything [drainedNodes] own onto the other nodes, [shardsPerRound] shards at a time
-     *
-     * What [planDrainNodes] proposes, carried out the way [rebalanceCluster] carries out a balance plan. Pause,
-     * interruption and a migration already in flight all work the same way there.
-     *
-     * It ends when [drainedNodes] own nothing: nothing is produced to them and nothing is consumed from
-     * them. Only their shards are moved, so the cluster can be left uneven. [rebalanceCluster] is what evens it out.
-     *
-     * [drainedNodes] must not be empty.
-     *
-     * @throws ClusterOperationException.DrainUnknownNodeException if a node in [drainedNodes] is not a member
-     * of this cluster
-     * @throws ClusterOperationException.DrainLastNodeException if [drainedNodes] are all the nodes of this
-     * cluster
-     * @throws ClusterOperationException.ShardsNotInitializedException if there is no shard map on any node, see
-     * [initCluster]
-     * @throws ClusterOperationException.IncompleteShardMapException if the shard map is not complete, see
-     * [initShards] and [syncShards]
-     * @throws ClusterOperationException.MigrationAlreadyInFlightException if a shard is already migrating
-     */
-    @JvmOverloads
-    fun drainNodes(
-        drainedNodes: Set<NodeId>,
-        shardsPerRound: Int,
-        progress: ProgressCallback = ProgressCallback.Ignore
-    ) {
-        requireNodesToDrain(drainedNodes)
-        ClusterHelpers.checkReachable(nodes)
-        rebalance(nodes, drainedNodes, shardsPerRound = shardsPerRound, progressCallback = progress)
-    }
-
-    /**
      * Hands the migrating shards over to their new node, the last migration step
      *
      * Only call it once [moveData] has nothing left to copy: it stops consuming the shards from their old
@@ -424,6 +438,8 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
         ClusterHelpers.checkReachable(nodes)
         finalize(nodes, progress)
     }
+
+    // -------------------------------------------------------------------------------------------
 
     /**
      * With no nodes to drain the plan would be a plain rebalance, which is not what the caller asked for
