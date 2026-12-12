@@ -5,6 +5,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry
 import io.opentelemetry.sdk.trace.SdkTracerProvider
 import io.mockk.mockk
 import kolbasa.cluster.*
+import kolbasa.cluster.admin.ClusterAdmin
 import kolbasa.consumer.ConsumerOptions
 import kolbasa.consumer.datasource.Consumer
 import kolbasa.consumer.datasource.DatabaseConsumer
@@ -18,6 +19,7 @@ import kolbasa.producer.datasource.DatabaseProducer
 import kolbasa.producer.datasource.Producer
 import kolbasa.queue.PredefinedDataTypes
 import kolbasa.queue.Queue
+import kolbasa.schema.NodeId
 import kolbasa.telemetry.metrics.MetricsConfig
 import kolbasa.telemetry.tracing.Tracing
 import kolbasa.test.AbstractPostgreSQLTest
@@ -25,6 +27,7 @@ import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.boot.autoconfigure.AutoConfigurations
 import org.springframework.boot.opentelemetry.autoconfigure.OpenTelemetrySdkAutoConfiguration
@@ -40,6 +43,16 @@ class KolbasaClusterTest : AbstractPostgreSQLTest() {
     // No DataSource bean: a cluster doesn't need the application's own database
     private val contextRunner = ApplicationContextRunner()
         .withConfiguration(AutoConfigurations.of(KolbasaAutoConfiguration::class.java))
+
+    @BeforeEach
+    fun before() {
+        // The cluster is set up before an application starts against it
+        val nodesById = mapOf(
+            NodeId("node-01") to dataSourceFirstSchema,
+            NodeId("node-02") to dataSourceSecondSchema
+        )
+        ClusterAdmin(nodesById).initCluster()
+    }
 
     @Test
     fun testClusterSettings_ClusterReady() {

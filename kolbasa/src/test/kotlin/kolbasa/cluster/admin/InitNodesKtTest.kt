@@ -31,7 +31,7 @@ class InitNodesKtTest : AbstractPostgreSQLTest() {
         assertNodeInfo(dataSourceFirstSchema, NODE_02, Node.MIN_BUCKET + 1)
 
         // Every node has its id now, so there is nothing left to do
-        assertTrue(admin.planInitNodes().isEmpty)
+        assertFalse(admin.planInitNodes().hasChanges)
         assertEquals(emptyList<NodeId>(), admin.initNodes())
     }
 
@@ -161,8 +161,8 @@ class InitNodesKtTest : AbstractPostgreSQLTest() {
         )
         assertEquals(expected, plan.newNodes)
         assertEquals(listOf(NODE_01), plan.initializedNodes)
-        assertEquals(emptyList<NodeId>(), plan.unsafeNodes)
-        assertFalse(plan.isEmpty)
+        assertEquals(emptyList<NodeId>(), plan.nonEmptyNodes)
+        assertTrue(plan.hasChanges)
         // The plan changes nothing
         assertFalse(IdSchema.nodeTableExists(dataSourceFirstSchema))
         assertFalse(IdSchema.nodeTableExists(dataSourceSecondSchema))
@@ -174,27 +174,25 @@ class InitNodesKtTest : AbstractPostgreSQLTest() {
 
     @Test
     fun testPlanInitNodes_Node_With_Messages() {
-        // A database used without a cluster: its dead letter queue has a message, and its q__node is gone
+        // A database used without a cluster: its dead letter queue has a message, and there is no q__node
         SchemaHelpers.createOrUpdateQueues(dataSourceFirstSchema, QUEUE)
         DatabaseProducer(dataSourceFirstSchema).send(requireNotNull(QUEUE.deadLetterQueue), "dead").throwExceptionIfAny()
-        dropNodeTable(dataSourceFirstSchema)
 
         // Alone, it becomes a cluster of one node, and that is safe. Its messages keep bucket 0 taken, so it gets the next one
         val alone = ClusterAdmin(mapOf(NODE_02 to dataSourceFirstSchema)).planInitNodes()
         assertEquals(listOf(NewNode(NODE_02, Node.MIN_BUCKET + 1, hasMessages = true)), alone.newNodes)
-        assertEquals(emptyList<NodeId>(), alone.unsafeNodes)
+        assertEquals(emptyList<NodeId>(), alone.nonEmptyNodes)
 
         // Together with another node it is not
         val together = ClusterAdmin(mapOf(NODE_01 to dataSource, NODE_02 to dataSourceFirstSchema)).planInitNodes()
         assertEquals(listOf(false, true), together.newNodes.map { node -> node.hasMessages })
-        assertEquals(listOf(NODE_02), together.unsafeNodes)
+        assertEquals(listOf(NODE_02), together.nonEmptyNodes)
     }
 
     @Test
     fun testPlanInitNodes_Only_Queue_Tables_Hold_Messages() {
         // Queue tables without a message, and a table that has a row and only the name of a queue table
         SchemaHelpers.createOrUpdateQueues(dataSourceFirstSchema, QUEUE)
-        dropNodeTable(dataSourceFirstSchema)
         dataSourceFirstSchema.useStatement { statement ->
             statement.execute("create table q_orders(id bigint)")
             statement.execute("insert into q_orders(id) values (1)")
@@ -203,7 +201,7 @@ class InitNodesKtTest : AbstractPostgreSQLTest() {
         val plan = ClusterAdmin(mapOf(NODE_01 to dataSource, NODE_02 to dataSourceFirstSchema)).planInitNodes()
 
         assertEquals(listOf(false, false), plan.newNodes.map { node -> node.hasMessages })
-        assertEquals(emptyList<NodeId>(), plan.unsafeNodes)
+        assertEquals(emptyList<NodeId>(), plan.nonEmptyNodes)
     }
 
     @Test
@@ -217,14 +215,9 @@ class InitNodesKtTest : AbstractPostgreSQLTest() {
         assertEquals(mapOf(WRONG_ID to NODE_01), exception.mismatches)
     }
 
-    // A standalone application creates q__node along with its queues
-    private fun dropNodeTable(dataSource: DataSource) {
-        dataSource.useStatement { statement -> statement.execute("drop table ${IdSchema.NODE_TABLE_NAME}") }
-    }
-
     // Both the id and the bucket: Node.equals compares the id only
     private fun assertNodeInfo(dataSource: DataSource, id: NodeId, bucket: Int) {
-        val node = IdSchema.readNodeInfo(dataSource)
+        val node = requireNotNull(IdSchema.findNodeInfo(dataSource))
         assertEquals(id, node.id)
         assertEquals(bucket, node.identifiersBucket)
     }

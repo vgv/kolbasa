@@ -160,6 +160,29 @@ That is the whole migration of application code: build a `Cluster`, start a `Clu
 treatment (`ClusterMutator`, `ClusterInspector`) — see [The cluster roles](#the-cluster-roles). Everything else in this document
 explains what that `Cluster` object does on your behalf.
 
+**Set the cluster up first.** Before the first start, every node needs its id and the cluster needs its shard map.
+`butcher init-cluster` does it (see [Butcher.md](Butcher.md#init-cluster)), and so does the same call from code:
+
+```kotlin
+val admin = ClusterAdmin(mapOf(NodeId("node-01") to nodeA, NodeId("node-02") to nodeB, NodeId("node-03") to nodeC))
+admin.initCluster()
+```
+
+On a cluster that is set up it does nothing, so the code can run it on every start. Without it, `updater.start()` throws: a
+`Cluster` refuses a node without an id, and a cluster without a shard map. Unlike butcher, `initCluster()` asks nothing about a
+node that already holds messages: read `planInitCluster()` first, see
+[Butcher.md → The same thing from code](Butcher.md#the-same-thing-from-code).
+
+If the ids don't matter to you, give only the data sources:
+
+```kotlin
+ClusterAdmin.initCluster(listOf(nodeA, nodeB, nodeC))
+```
+
+A node that has its id keeps it. A new node gets `node-0001`, `node-0002` and so on: the lowest number no id has, the new nodes
+in the order of the list. Another prefix goes in the second argument, `ClusterAdmin.initCluster(nodes, "db-")`, and
+`ClusterAdmin.planInitCluster(nodes)` reports the same thing without writing it.
+
 ### One `Cluster` object per kolbasa cluster
 
 A `Cluster` object represents exactly one kolbasa cluster — the set of PostgreSQL nodes you pass into it. It is a long-lived
@@ -249,9 +272,9 @@ the shard you choose starts taking effect.
 ## Cluster topology
 
 We now know there are 1024 shards and that each is owned by one node — but *which* node owns *which* shard is not fixed by any
-rule. The assignment is arbitrary (it starts random) and changes over the cluster's life as shards migrate, so it cannot be
-computed; it has to be written down somewhere every client can read. That record is the one piece of genuinely shared state in a
-cluster.
+rule. The assignment is arbitrary (it starts as an even spread) and changes over the cluster's life as shards migrate, so it
+cannot be computed; it has to be written down somewhere every client can read. That record is the one piece of genuinely shared
+state in a cluster.
 
 It is the **shard ownership map**: for each of the 1024 shards, which node produces it and which node consumes it. It lives in an
 internal table, `q__shard`, and every node keeps a copy of it:
@@ -282,8 +305,9 @@ that changes nothing keeps the old revision.
 The revision is what keeps the copies in agreement: where two copies differ, the row with the later revision is the right one,
 see below.
 
-When kolbasa seeds a new shard map, every row gets the initial revision, `1970-01-01 00:00:00+00`: the very first one, before any
-change. A shard that kolbasa adds later, because no node had a row for it, gets the same initial revision.
+When butcher creates a new shard map (`init-cluster` or `init-shards`), every row gets the initial revision,
+`1970-01-01 00:00:00+00`: the very first one, before any change. A shard that `init-shards` adds later, because no node had a
+row for it, gets the same initial revision.
 
 **A snapshot, for concreteness.** In a healthy three-node cluster every shard is in the stable state — `producer_node` and
 `consumer_node` are equal and `next_consumer_node` is empty — with the 1024 shards scattered across the nodes:
@@ -298,16 +322,16 @@ change. A shard that kolbasa adds later, because no node had a row for it, gets 
   1023 | node B        | node B        | (null)             | 1970-01-01 00:00:00+00
 ```
 
-Shard 1 was moved to node C after kolbasa seeded the table, so its revision is the time of that move. The other rows still have
-the revision they were seeded with.
+Shard 1 was moved to node C after butcher created the map, so its revision is the time of that move. The other rows still have
+the initial revision.
 
 (The `*_node` values shown are friendly labels; the real column holds each node's **node id**, kept in its `q__node` table. A
-node that butcher sets up gets the id from its config line (see [Butcher.md → Node ids](Butcher.md#node-ids)); a node that a
-`Cluster` sets up first gets a random 16-character id. A row mid-migration looks different: `consumer_node` is null and
-`next_consumer_node` names the destination — see [Shard migration](#shard-migration).)
+node that butcher sets up gets the id from its config line (see [Butcher.md → Node ids](Butcher.md#node-ids)); a node of an
+older cluster, or a database used standalone by an older kolbasa, has a random 16-character id. A row mid-migration looks
+different: `consumer_node` is null and `next_consumer_node` names the destination — see [Shard migration](#shard-migration).)
 
 Every client process holds a **`Cluster`** object (`kolbasa.cluster.Cluster`) — it keeps a `DataSource` for every node and a
-cached snapshot of this table, which all the routing below consults. Three things are worth knowing about how that snapshot is
+cached snapshot of this table, which all the routing below consults. A few things are worth knowing about how that snapshot is
 managed:
 
 - **Every node keeps a copy, and the newest row wins.** A `Cluster` reads the copies of all nodes and merges them row by row:
@@ -318,9 +342,9 @@ managed:
   another version of. A node without the table gets one. So a node that was down, restored from an old backup, or added a minute
   ago catches up by itself. If two copies have different rows with the same revision, the winning row gets a new revision, and
   every copy takes it.
-- **A new cluster gets its map the same way.** A shard that no node has goes to the node with the fewest shards, in a stable
-  state. Its row is written to the node with the smallest id. On a new cluster that is all 1024 shards: the nodes take turns in
-  the order of their ids, so the map starts out even. The next step copies the rows to the other nodes.
+- **A new cluster gets its map from butcher.** `init-cluster` gives every shard a node, in a stable state: the nodes take turns
+  in the order of their ids, so the map starts out even, and every node gets a copy. A client never makes a map: with no map,
+  or with a shard that no node has a row for, its refresh fails, see [Butcher.md → `init-shards`](Butcher.md#init-shards).
 - **A refresh is cheap when nothing has changed.** It takes an md5 of every copy, computed by the node, and reads the rows only
   of a node whose md5 differs from the map it already has. If a node's `q__shard` can't be read, the refresh fails: a failed
   read is never taken for a missing table.
@@ -328,9 +352,9 @@ managed:
   `ClusterTopologyUpdaterOptions.interval` (default **1 minute**). There is no push or live subscription. The practical
   consequence: after an operator changes ownership (a migration step), it takes up to one refresh interval for every client to
   notice. This lag is *designed for* — the migration protocol stays correct across it (see [Shard migration](#shard-migration)).
-- **Startup also reconciles identity and schema.** Bringing up a `Cluster` remaps any colliding
-  [buckets](Message%20IDs.md) and runs [schema generation](#schema-consistency) on every node, so all nodes share one
-  identity scheme and one schema before traffic flows.
+- **Startup also checks identity and updates the schema.** Bringing up a `Cluster` reads the id of every node and refuses a
+  node without one, see [Butcher.md → Node ids](Butcher.md#node-ids). Then it runs [schema generation](#schema-consistency) on
+  every node, so all nodes share one schema before traffic flows.
 
 **Editing the map by hand.** The usual way to change the map is [butcher](Butcher.md), the cluster operator CLI, or the same
 operations from code through `kolbasa.cluster.admin.ClusterAdmin` (see
@@ -344,8 +368,9 @@ update q__shard set producer_node = 'B', consumer_node = 'B', next_consumer_node
 The trigger gives the row a new revision, so the clients take it on their next refresh and copy it to the other nodes. There is
 nothing else to run. Two things to keep in mind:
 
-- **Change rows with `update` only.** A row deleted on one node comes back from the other copies, and a row deleted on all of
-  them goes to the node with the fewest shards. A row of a shard outside 0..1023 is never read.
+- **Change rows with `update` only.** A row deleted on one node comes back from the other copies. A row deleted on all of them
+  stops the refresh of every client, until `butcher init-shards` gives the shard a node again. A row of a shard outside
+  0..1023 is never read.
 - **An edit changes routing, not data.** The messages of shard 17 stay where they are. To move a shard that has messages, use the
   migration protocol, see [Shard migration](#shard-migration).
 
@@ -353,10 +378,10 @@ nothing else to run. Two things to keep in mind:
 
 > **If a node is down.** Because the map is *cached* in every client, routing keeps working off the last snapshot — a brief
 > outage of a node does not by itself stall producers or consumers. What stops is the *refresh*: each refresh reads from **all**
-> nodes (it reconciles identity and schema too), so if any node is unreachable, the whole refresh fails and the cached map is
-> simply kept as-is. A failed refresh does not stop the updates: the `ClusterTopologyUpdater` schedules the next one anyway, and
-> the map catches up as soon as every node answers again. No node is special: every one of them has the map. While any node is
-> down, no client sees a migration.
+> nodes (it checks identity and updates the schema too), so if any node is unreachable, the whole refresh fails and the cached
+> map is simply kept as-is. A failed refresh does not stop the updates: the `ClusterTopologyUpdater` schedules the next one
+> anyway, and the map catches up as soon as every node answers again. No node is special: every one of them has the map. While
+> any node is down, no client sees a migration.
 >
 > **If a node takes no writes**, a read-only one for example, the refresh still reads the map and the clients use it. Only the
 > copy of that node can't be brought up to date. Once it lags behind, after any change, the refresh ends with an error, a warning
@@ -663,8 +688,8 @@ here is the architectural shape.)
 
 1. Stand up a new PostgreSQL database, add its line to the butcher config and run `butcher init-cluster`: the node gets its id,
    its bucket and a copy of the shard map, see [Butcher.md](Butcher.md#init-cluster). Then add it to the cluster's node list. It
-   owns no shards yet. (A `Cluster` that sees the node first gives it a random id, and creates its copy of the map with its next
-   refresh.)
+   owns no shards yet. (Do it in this order: a `Cluster` refuses a node without an id, and its topology updates fail until the
+   node has one.)
 2. Create the kolbasa schema (all your queue tables) on the new node, so it can hold data once shards migrate in. Any of three
    ways works — pick whichever fits how your application is wired:
    - **Do nothing — let the `Cluster` do it.** The easiest option *if you supplied the node list as a dynamic supplier*
@@ -709,7 +734,7 @@ writes the `shard` column too. Their ids come from bucket `0`, see [Message IDs.
 the first node of a cluster, and new nodes join it the usual way. The order of the steps keeps every message readable:
 
 1. **Find the database's id.** Run `select id from q__node` on it.
-   - If the table is there, the database has an id already: a standalone application gives it a random one. Put that id on its
+   - If the table is there, the database has an id already: an older kolbasa gave it a random one. Put that id on its
      line of the butcher config. Or rename it first, with `update q__node set id = 'node-01'`: nothing refers to the id while the
      database has never been part of a cluster.
    - If there is no table, the database has no id yet. Put any id on its line, and `init-cluster` gives it that id.

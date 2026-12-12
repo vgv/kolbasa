@@ -31,7 +31,7 @@ class ShardMapResultRenderTest {
         ).render().renderToText()
 
         assertTrue(text.contains("Shard map: no shard map on any node yet"), text)
-        assertTrue(text.contains("An application creates it when it starts, and so does 'init-cluster'"), text)
+        assertTrue(text.contains("Create it with 'init-cluster': applications don't start without it"), text)
         // 1024 numbers would say nothing more
         assertTrue(!text.contains("1023"), text)
     }
@@ -80,8 +80,8 @@ class ShardMapResultRenderTest {
         assertTrue(text.contains("2 row(s) of shards that don't exist"), text)
         assertTrue(text.contains("1 owner(s) not in the node list"), text)
         assertTrue(text.contains("No row on any node: 8,900"), text)
-        assertTrue(text.contains("Applications give these shards a node on their next topology update"), text)
-        assertTrue(text.contains("use 'init-shards'"), text)
+        assertTrue(text.contains("Applications refuse such a map"), text)
+        assertTrue(text.contains("Give them one with 'init-shards'"), text)
         assertTrue(text.contains("node-02: rows out of 0..1023: 5000,6000"), text)
         assertTrue(text.contains("Owner node-09 is not in the node list: shards 17,44"), text)
         // The copies are the same, so there is nothing to compare

@@ -11,6 +11,7 @@ import kolbasa.utils.JdbcHelpers.useStatement
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -21,46 +22,61 @@ import kotlin.IllegalStateException
 class ClusterHelpersTest : AbstractPostgreSQLTest() {
 
     @Test
-    fun testReadOrCreateNodes_IfSuccess() {
-        val nodes = ClusterHelpers
-            .readOrCreateNodes(listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema))
-            .keys
-            .toList()
+    fun testReadClusterNodes_ReadsEveryNode() {
+        val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
+        val expected = initNodes(dataSources)
 
-        val expected = sortedSetOf(
-            requireNotNull(IdSchema.readNodeInfo(dataSource)),  // first
-            requireNotNull(IdSchema.readNodeInfo(dataSourceFirstSchema)), // second
-            requireNotNull(IdSchema.readNodeInfo(dataSourceSecondSchema)) // third
-        ).toList()
+        val nodes = ClusterHelpers.readClusterNodes(dataSources)
 
-        // Check that all nodes are read correctly
-        assertEquals(expected.size, nodes.size)
-        expected.forEachIndexed { index, expectedNode ->
-            assertEquals(expectedNode, nodes[index])
-        }
+        assertEquals(expected, nodes)
+        // A node is equal to another one by its id alone, so the buckets are compared on their own
+        assertEquals(expected.keys.map { it.identifiersBucket }, nodes.keys.map { it.identifiersBucket })
     }
 
     @Test
-    fun testReadOrCreateNodes_If_Duplicate_Node_Id() {
-        // Check that all nodes have unique node ids
-        ClusterHelpers.readOrCreateNodes(listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema))
+    fun testReadClusterNodes_NodesWithoutId_NothingCreated() {
+        // The second node has an empty q__node, and the third one has none
+        initNodes(listOf(dataSource, dataSourceFirstSchema))
+        dataSourceFirstSchema.useStatement { statement -> statement.execute("delete from ${IdSchema.NODE_TABLE_NAME}") }
+        val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
 
-        // Make one of the nodes have the same nodeId as another node
-        val first = requireNotNull(IdSchema.readNodeInfo(dataSource))
-        val stringId: String = first.id.id
-        dataSourceFirstSchema.useStatement() { statement ->
-            statement.executeUpdate("update ${IdSchema.NODE_TABLE_NAME} set ${IdSchema.ID_COLUMN_NAME} = '$stringId'")
+        val exception = assertThrows<IllegalStateException> {
+            ClusterHelpers.readClusterNodes(dataSources)
         }
 
-        // Check again, expect an exception
-        assertThrows<IllegalStateException> {
-            ClusterHelpers.readOrCreateNodes(listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema))
+        assertEquals(
+            "Nodes without an id:\n" +
+                "  node 2 of 3 ($dataSourceFirstSchema): q__node has no active row. Check the cluster\n" +
+                "  node 3 of 3 ($dataSourceSecondSchema): there is no q__node table\n" +
+                "Initialize the cluster first, with ClusterAdmin.initCluster(): see \"Enabling cluster mode in code\" in " +
+                "https://github.com/vgv/kolbasa/blob/main/docs/Cluster%20architecture.md#enabling-cluster-mode-in-code",
+            exception.message
+        )
+        assertNull(IdSchema.findNodeInfo(dataSourceFirstSchema))
+        assertFalse(IdSchema.nodeTableExists(dataSourceSecondSchema))
+    }
+
+    @Test
+    fun testReadClusterNodes_SameId() {
+        initNodes(listOf(dataSource, dataSourceFirstSchema))
+        // Two data sources of one database
+        val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSource)
+
+        val exception = assertThrows<IllegalStateException> {
+            ClusterHelpers.readClusterNodes(dataSources)
         }
+
+        assertEquals(
+            "Nodes have the same id:\n" +
+                "  node-01: node 1 of 3 ($dataSource), node 3 of 3 ($dataSource)\n" +
+                "Two data sources point at one database, or a database was copied. Check the cluster",
+            exception.message
+        )
     }
 
     @Test
     fun testReadShards_MergesTheCopiesOfEveryNode() {
-        val nodes = ClusterHelpers.readOrCreateNodes(listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema))
+        val nodes = initNodes(listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema))
         val (first, second, third) = nodes.values.toList()
 
         // The same map on two nodes, the third one has no table yet
@@ -92,7 +108,7 @@ class ClusterHelpersTest : AbstractPostgreSQLTest() {
     @Test
     fun testReadShards_NewCluster_NothingCreated() {
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
-        val nodes = ClusterHelpers.readOrCreateNodes(dataSources)
+        val nodes = initNodes(dataSources)
 
         val shardMap = ClusterHelpers.readShards(nodes)
 
@@ -104,7 +120,7 @@ class ClusterHelpersTest : AbstractPostgreSQLTest() {
     @Test
     fun testReadShards_ShardsNoNodeHas_NotFilled() {
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
-        val nodes = ClusterHelpers.readOrCreateNodes(dataSources)
+        val nodes = initNodes(dataSources)
         val second = nodes.values.toList()[1]
         ShardSchema.createOrUpdateShardTable(second)
         fillShardTableEvenly(second, nodes.keys.toList(), shardsToFill = 0..999)
@@ -115,7 +131,7 @@ class ClusterHelpersTest : AbstractPostgreSQLTest() {
 
     @Test
     fun testReadShards_ReadFails() {
-        val nodes = ClusterHelpers.readOrCreateNodes(listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema))
+        val nodes = initNodes(listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema))
         val (node, nodeDataSource) = nodes.entries.first { it.value == dataSourceFirstSchema }
         ShardSchema.createOrUpdateShardTable(nodeDataSource)
         fillShardTableEvenly(nodeDataSource, nodes.keys.toList())
@@ -134,7 +150,7 @@ class ClusterHelpersTest : AbstractPostgreSQLTest() {
 
     @Test
     fun testSplitNodes_Success() {
-        val nodes = ClusterHelpers.readOrCreateNodes(listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema))
+        val nodes = initNodes(listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema))
         // Choose any node as a target node
         val targetNode = nodes.keys.random()
         val dataSourcesWithoutTargetNode = nodes
@@ -149,7 +165,7 @@ class ClusterHelpersTest : AbstractPostgreSQLTest() {
 
     @Test
     fun testSplitNodes_Failure() {
-        val nodes = ClusterHelpers.readOrCreateNodes(listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema))
+        val nodes = initNodes(listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema))
 
         assertThrows<IllegalStateException> {
             ClusterHelpers.splitNodes(nodes, NodeId("bugaga-non-existing-target-id-${System.nanoTime()}"))

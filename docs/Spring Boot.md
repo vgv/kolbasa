@@ -144,6 +144,11 @@ With this bean the starter creates:
 - four beans: `kolbasaClusterProducer`, `kolbasaClusterConsumer`, `kolbasaClusterMutator` and
   `kolbasaClusterInspector`. You use them the same way as in standalone mode, by their interfaces.
 
+**The cluster must be set up before the first start.** Every node needs its id, and the cluster needs its shard map.
+Without them the first topology read fails, and the application doesn't start. An operator sets the cluster up with
+`butcher init-cluster`, or the application does it itself, see
+[Setting the cluster up at startup](#setting-the-cluster-up-at-startup).
+
 **Mark the node `DataSource`s with `defaultCandidate = false`.** Spring Boot creates its own `DataSource` only when the
 application has none. Without `defaultCandidate = false`, Boot sees your nodes and doesn't create its own. Then whatever
 in your application needs the `DataSource` gets a node instead of your database, or, with two or more nodes, can't
@@ -165,6 +170,36 @@ Other fields of `KolbasaClusterSettings`:
   15 minutes), on what executor, and what to do when a read fails.
 
 From Java, use `KolbasaClusterSettings.builder(nodes, queues)`, the same as in standalone mode.
+
+### Setting the cluster up at startup
+
+The application can set the cluster up itself:
+
+```properties
+kolbasa.cluster.auto-init.enabled=true
+```
+
+Then at every start, before the first topology read, every node without an id gets one, and the cluster gets its shard
+map. On a cluster that is set up, nothing happens.
+
+A new node gets `node-0001`, `node-0002` and so on: the lowest number that no id has, the new nodes in the order of the
+list. A node that has its id keeps it, so the order of the list matters only for the new nodes. Another start of the id
+goes into `kolbasa.cluster.auto-init.node-id-prefix`: `db-` gives `db-0001`. Only the ids with the same start take a
+number, and `node-01` takes 1 too.
+
+For ids of your own, set the cluster up once, with [`butcher init-cluster`](Butcher.md#init-cluster) or
+[from code](Butcher.md#the-same-thing-from-code). The nodes keep these ids, and auto-init only sets up the nodes added
+later.
+
+The start stops, and nothing is written, if a node is not empty: its queues hold messages, and it has no id yet or
+the cluster has no shard map yet. Such a node is usually a database used without a cluster. Other nodes will own
+some or all of the shards, so the messages of those shards on it will never be read: consumers read a shard only on
+the node that owns it. The error names a node without an id by the id it would get. To grow such a database into a
+cluster, see [Cluster architecture.md](Cluster%20architecture.md#from-a-standalone-database-to-a-cluster).
+
+The nodes are set up only at startup. If `nodes` is a function and returns a new node while the application runs, the
+node is set up on the next start. Until then every topology update fails, and the failure goes to the error handler of
+`topologyUpdaterOptions`.
 
 ---
 
@@ -356,8 +391,8 @@ fun auditProducer(cluster: Cluster) = ClusterProducer(cluster, ProducerOptions(p
 ```
 
 In standalone mode, depend on `kolbasaStandaloneSchemaInitializer`. Without it, a send while the application starts
-fails: with `Cluster topology isn't initialized` in cluster mode, and with `relation "…" does not exist` in standalone
-mode.
+fails: with `The cluster topology hasn't been read yet` in cluster mode, and with `relation "…" does not exist` in
+standalone mode.
 
 ---
 
@@ -466,6 +501,8 @@ switched off, with `kolbasa.standalone.schema.enabled=false`.
 | `kolbasa.standalone.schema.enabled` | `true` | Creates or updates the tables of the standalone queues at startup |
 | `kolbasa.standalone.schema.startup-attempts` | `5` | How many times to try the standalone schema at startup, at least 1 |
 | `kolbasa.standalone.schema.startup-retry-delay` | `1s` | The pause before every next try of the standalone schema |
+| `kolbasa.cluster.auto-init.enabled` | `false` | Sets the cluster up at startup: the ids of new nodes and the shard map |
+| `kolbasa.cluster.auto-init.node-id-prefix` | `node-` | The start of the id of a new node, before its number: `node-0001` |
 | `kolbasa.cluster.schema.startup-attempts` | `5` | How many times to try the cluster schema at startup, at least 1 |
 | `kolbasa.cluster.schema.startup-retry-delay` | `1s` | The pause before every next try of the cluster schema |
 | `kolbasa.workers.auto-startup` | `true` | Starts the `QueueWorker` beans with the application |

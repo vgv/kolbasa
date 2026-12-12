@@ -15,7 +15,7 @@ class InitNodesPlanRenderTest {
 
     @Test
     fun testNothingToDo() {
-        val plan = InitNodesPlan(newNodes = emptyList(), initializedNodes = listOf(n1, n2), unsafeNodes = emptyList())
+        val plan = InitNodesPlan(newNodes = emptyList(), initializedNodes = listOf(n1, n2), nonEmptyNodes = emptyList())
 
         assertEquals("Every node has its id already", plan.render().renderToText())
     }
@@ -25,7 +25,7 @@ class InitNodesPlanRenderTest {
         val plan = InitNodesPlan(
             newNodes = listOf(NewNode(n2, 1, hasMessages = false), NewNode(n3, 2, hasMessages = false)),
             initializedNodes = listOf(n1),
-            unsafeNodes = emptyList()
+            nonEmptyNodes = emptyList()
         )
 
         val expected = listOf(
@@ -37,16 +37,17 @@ class InitNodesPlanRenderTest {
     }
 
     @Test
-    fun testUnsafeNode() {
+    fun testNonEmptyNode() {
         val plan = InitNodesPlan(
             newNodes = listOf(NewNode(n1, 0, hasMessages = false), NewNode(n2, 1, hasMessages = true)),
             initializedNodes = emptyList(),
-            unsafeNodes = listOf(n2)
+            nonEmptyNodes = listOf(n2)
         )
 
         val text = plan.render().renderToText(width = 400)
-        assertTrue(text.contains("node-02 has messages but no id yet. Initializing it together with other nodes is unsafe"), text)
-        assertTrue(text.contains("init it alone first, see Butcher.md."), text)
+        assertTrue(text.contains("node-02 is not empty: its queues hold messages. Other nodes will own some or all"), text)
+        assertTrue(text.contains("The messages of those shards on node-02 will never be read, see"), text)
+        assertTrue(!text.contains("alone first"), text)
         assertTrue(!text.contains("has its id already"), text)
     }
 }

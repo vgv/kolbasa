@@ -38,7 +38,7 @@ class InitShardsKtTest : AbstractPostgreSQLTest() {
         assertTrue(admin.checkShardMap().isClean, "${admin.checkShardMap()}")
 
         // Nothing is left to do, and the copies are the same already
-        assertTrue(admin.planInitShards().isEmpty)
+        assertFalse(admin.planInitShards().hasChanges)
         assertEquals(emptyMap<ShardId, NodeId>(), admin.initShards())
         assertEquals(mapOf(NODE_01 to 0, NODE_02 to 0, NODE_03 to 0), admin.syncShards())
     }
@@ -109,8 +109,8 @@ class InitShardsKtTest : AbstractPostgreSQLTest() {
         val plan = admin.planInitShards()
 
         assertEquals(ShardId.SHARD_COUNT, plan.owners.size)
-        assertEquals(emptyList<NodeId>(), plan.unsafeNodes)
-        assertFalse(plan.isEmpty)
+        assertEquals(emptyList<NodeId>(), plan.nonEmptyNodes)
+        assertTrue(plan.hasChanges)
         // The plan changes nothing
         dataSources().forEach { assertFalse(ShardSchema.shardTableExists(it)) }
 
@@ -125,20 +125,20 @@ class InitShardsKtTest : AbstractPostgreSQLTest() {
         DatabaseProducer(dataSourceFirstSchema).send(QUEUE, "message").throwExceptionIfAny()
 
         // Alone, it gets every shard, and that is safe
-        assertEquals(emptyList<NodeId>(), ClusterAdmin(mapOf(NODE_02 to dataSourceFirstSchema)).planInitShards().unsafeNodes)
+        assertEquals(emptyList<NodeId>(), ClusterAdmin(mapOf(NODE_02 to dataSourceFirstSchema)).planInitShards().nonEmptyNodes)
 
         // Together with other nodes it is not, unless it gets every shard
         val admin = initializedCluster()
-        assertEquals(listOf(NODE_02), admin.planInitShards().unsafeNodes)
-        assertEquals(listOf(NODE_02), admin.planInitShards(NODE_01).unsafeNodes)
-        assertEquals(emptyList<NodeId>(), admin.planInitShards(NODE_02).unsafeNodes)
+        assertEquals(listOf(NODE_02), admin.planInitShards().nonEmptyNodes)
+        assertEquals(listOf(NODE_02), admin.planInitShards(NODE_01).nonEmptyNodes)
+        assertEquals(emptyList<NodeId>(), admin.planInitShards(NODE_02).nonEmptyNodes)
 
         // Once the cluster has a map, messages on its nodes are normal: a shard that has lost its row everywhere is no risk
         admin.initShards()
         dataSources().forEach { node -> deleteShards(node, "5") }
         val plan = admin.planInitShards()
         assertEquals(setOf(ShardId.of(5)), plan.owners.keys)
-        assertEquals(emptyList<NodeId>(), plan.unsafeNodes)
+        assertEquals(emptyList<NodeId>(), plan.nonEmptyNodes)
     }
 
     @Test
@@ -155,7 +155,7 @@ class InitShardsKtTest : AbstractPostgreSQLTest() {
         }
 
         // Every shard has a node now
-        assertTrue(admin.planInitShards(NODE_03).isEmpty)
+        assertFalse(admin.planInitShards(NODE_03).hasChanges)
         assertEquals(emptyMap<ShardId, NodeId>(), admin.initShards(NODE_03))
     }
 

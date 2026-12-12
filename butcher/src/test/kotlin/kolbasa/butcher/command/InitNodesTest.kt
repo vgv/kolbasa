@@ -60,17 +60,16 @@ class InitNodesTest : AbstractPostgreSQLTest() {
 
     @Test
     fun testNodeWithMessagesIsWarnedAbout() {
-        // A database used without a cluster: a queue with a message, and no q__node. The schema creates one, so it is dropped
+        // A database used without a cluster: a queue with a message, and no q__node
         SchemaHelpers.createOrUpdateQueues(dataSourceFirstSchema, QUEUE)
         DatabaseProducer(dataSourceFirstSchema).send(QUEUE, 1).throwExceptionIfAny()
-        execute(dataSourceFirstSchema, "drop table q__node")
 
         val result = run(answer = "n")
 
-        assertTrue(result.output.contains("node-02 has messages but no id yet"), result.output)
+        assertTrue(result.output.contains("node-02 is not empty: its queues hold messages"), result.output)
         // A warning, not a refusal: the question is still asked
         assertTrue(result.output.contains("3 node(s) will get an id. Continue?"), result.output)
-        assertFalse(result.output.contains("node-01 has messages"), result.output)
+        assertFalse(result.output.contains("node-01 is not empty"), result.output)
     }
 
     @Test

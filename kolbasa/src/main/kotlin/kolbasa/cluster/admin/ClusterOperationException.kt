@@ -51,9 +51,13 @@ sealed class ClusterOperationException(override val message: String) : RuntimeEx
                 "Node(s) without a shard table: ${nodesWithoutTable.sorted().joinToString(separator = ", ") { it.id }}. "
             }) +
             (if (shardsWithoutRow.isEmpty()) "" else "Shards without a row on any node: ${shardsWithoutRow.size}. ") +
-            // Initializing the shards gives every node a table as well
-            (if (shardsWithoutRow.isEmpty()) "Sync the shards first" else "Initialize the shards first") +
-            ", or start an application: it does the same"
+            // Initializing the shards gives every node a table as well. An application creates the missing tables, but
+            // gives no shard a node
+            (if (shardsWithoutRow.isEmpty()) {
+                "Sync the shards first, or start an application: it does the same"
+            } else {
+                "Initialize the shards first"
+            })
     )
 
     class DrainUnknownNodeException(
@@ -91,6 +95,12 @@ sealed class ClusterOperationException(override val message: String) : RuntimeEx
                 }).joinToString(separator = "\n")
     )
 
+    /**
+     * Some nodes can't be reached. [message] names every one, with what the connection said
+     *
+     * @property nodes the ids of those nodes. Empty when the nodes come without ids, see
+     * [ClusterAdmin.initCluster][ClusterAdmin.Companion.initCluster]: then [message] names them by their place in the list
+     */
     class NodesUnreachableException(
         val nodes: List<NodeId>,
         message: String

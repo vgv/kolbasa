@@ -40,13 +40,13 @@ version 10 and above.
 
 ## How to add Kolbasa into your project
 ```groovy
-implementation "io.github.vgv:kolbasa:0.234.0"
+implementation "io.github.vgv:kolbasa:0.244.0"
 ```
 
 ### OpenTelemetry (optional)
 To trace sends and receives with OpenTelemetry, add one more artifact, with the same version as `kolbasa`:
 ```groovy
-implementation "io.github.vgv:kolbasa-opentelemetry:0.234.0"
+implementation "io.github.vgv:kolbasa-opentelemetry:0.244.0"
 ```
 It needs OpenTelemetry 1.12 or newer and works with the version your application already has.
 
@@ -61,7 +61,7 @@ Kolbasa.setTracing(new OpenTelemetryTracing(openTelemetry));
 ### Spring Boot
 In a Spring Boot 4 application, add the starter, with the same version. It brings `kolbasa` along:
 ```groovy
-implementation "io.github.vgv:kolbasa-spring-boot-4-starter:0.234.0"
+implementation "io.github.vgv:kolbasa-spring-boot-4-starter:0.244.0"
 ```
 
 Then describe your queues in one bean:
@@ -387,6 +387,21 @@ QueueWorker(pipe).start()
 Example: [PipeExample](examples/src/main/kotlin/kolbasa/example/PipeExample.kt)
 
 `./gradlew example -Pname=PipeExample`
+
+### Cluster
+When one PostgreSQL server is not enough, a cluster spreads the queues over several servers, the nodes. Every message
+belongs to one of 1024 shards, and every shard belongs to one node. A producer sends a message to the node of its
+shard, and a consumer reads from every node, one at a time.
+
+Set the cluster up once, with `ClusterAdmin.initCluster(nodes)` or `butcher init-cluster`. Then build a `Cluster` over
+the nodes and start a `ClusterTopologyUpdater` on it: it reads what node holds what shard, and reads it again every
+minute. `ClusterProducer` and `ClusterConsumer` work like their single-server twins.
+
+Example: [ClusterExample](examples/src/main/kotlin/kolbasa/example/ClusterExample.kt)
+
+`./gradlew example -Pname=ClusterExample`
+
+How a cluster works, and how to add or remove nodes: [Cluster architecture.md](docs/Cluster%20architecture.md).
 
 
 ## Documentation

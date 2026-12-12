@@ -34,6 +34,7 @@ internal class RebalanceKtTest : AbstractPostgreSQLTest() {
     @Test
     fun testRebalanceSpreadsOneNodeAcrossTheCluster() {
         val dataSources = clusterDataSources()
+        initNodes(dataSources)
         seedShardTable(listOf(nodeOf(dataSource)))
         val progress = RecordingProgress()
 
@@ -49,6 +50,7 @@ internal class RebalanceKtTest : AbstractPostgreSQLTest() {
     @Test
     fun testRebalanceStopsOnceTheClusterIsBalanced() {
         val dataSources = clusterDataSources()
+        initNodes(dataSources)
         seedShardTable(listOf(nodeOf(dataSource)))
         rebalance(
             nodesById(dataSources), drainedNodes = emptySet(), shardsPerRound = 1024, progressCallback = ProgressCallback.Ignore
@@ -66,6 +68,7 @@ internal class RebalanceKtTest : AbstractPostgreSQLTest() {
     @Test
     fun testRebalanceMovesNoMoreThanOneRoundAtATime() {
         val dataSources = clusterDataSources()
+        initNodes(dataSources)
         seedShardTable(listOf(nodeOf(dataSource)))
         val progress = RecordingProgress()
 
@@ -86,6 +89,7 @@ internal class RebalanceKtTest : AbstractPostgreSQLTest() {
     @Test
     fun testRebalanceCarriesTheRowsOverToTheNewOwner() {
         val dataSources = clusterDataSources()
+        initNodes(dataSources)
         dataSources.forEach { SchemaHelpers.createOrUpdateQueues(it, QUEUE) }
         seedShardTable(listOf(nodeOf(dataSource)))
         // Everything is produced to the one node that owns every shard
@@ -119,7 +123,7 @@ internal class RebalanceKtTest : AbstractPostgreSQLTest() {
     @Test
     fun testDrainEmptiesTheNodeAndLeavesTheClusterWorking() {
         val dataSources = clusterDataSources()
-        val nodes = ClusterHelpers.readOrCreateNodes(dataSources).keys.toList()
+        val nodes = initNodes(dataSources).keys.toList()
         seedShardTable(nodes)
         val drainedNode = nodes.first().id
         val progress = RecordingProgress()
@@ -138,6 +142,7 @@ internal class RebalanceKtTest : AbstractPostgreSQLTest() {
     @Test
     fun testRebalanceRefusesToRunOnTopOfAMigration() {
         val dataSources = clusterDataSources()
+        initNodes(dataSources)
         seedShardTable(listOf(nodeOf(dataSource)))
         // Somebody else's migration, prepared and not finished
         val otherNode = nodeOf(dataSourceFirstSchema).id
@@ -173,13 +178,9 @@ internal class RebalanceKtTest : AbstractPostgreSQLTest() {
 
     /**
      * The node behind [dataSource]
-     *
-     * Node ids are random strings and [ClusterHelpers.readOrCreateNodes] sorts by them, so the order of that map
-     * says nothing about the order of the data sources. A test that puts the shards and the rows on the
-     * same node has to ask for it by its data source.
      */
     private fun nodeOf(dataSource: DataSource): Node =
-        ClusterHelpers.readOrCreateNodes(clusterDataSources()).entries.first { it.value == dataSource }.key
+        readNodes(clusterDataSources()).entries.first { it.value == dataSource }.key
 
     /**
      * Hands all 1024 shards to [nodes], which is one node when a skewed cluster is what the test needs

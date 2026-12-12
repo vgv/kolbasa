@@ -1,5 +1,114 @@
 # Changelog
 
+## [0.243.0](https://github.com/vgv/kolbasa/compare/v0.242.0...v0.243.0) - 2026-12-12
+
+The `mod` filter condition ([#185](https://github.com/vgv/kolbasa/pull/185)).
+
+### Added
+
+- The `mod` filter condition for integer meta-fields: `USER_ID mod 10 eq 3` receives only the messages where
+  `mod(user_id, 10) = 3`, for example to split a queue between several consumers. From Java, use
+  `Filter.mod(USER_ID, 10, 3)`.
+
+## [0.242.0](https://github.com/vgv/kolbasa/compare/v0.241.0...v0.242.0) - 2026-12-05
+
+Highlights ([#184](https://github.com/vgv/kolbasa/pull/184)):
+
+- Commands to set up a cluster
+- `ClusterAdmin` takes the nodes by id
+- `butcher` takes the config with `-c`
+
+### Breaking changes
+
+- `ClusterAdmin` takes the nodes by id: `Map<NodeId, DataSource>` instead of a list. Every method checks that each
+  node has the id it is listed under. A node without an id throws `NodesNotInitializedException`, a node with another
+  id throws `NodeIdMismatchException`. To give the new nodes their ids, call `initCluster()` or `initNodes()`:
+
+  ```kotlin
+  val admin = ClusterAdmin(mapOf(NodeId("node-01") to node01, NodeId("node-02") to node02))
+  admin.initCluster()
+  ```
+- `ClusterAdminHelpers` is removed. Every `ClusterAdmin` method first checks that all nodes can be reached, and throws
+  `NodesUnreachableException` if not. `initNodes()` gives the new nodes their ids.
+- `ClusterAdmin.createOrRepairShardMap()` is replaced by two methods: `initShards()` creates the shard map, and
+  `syncShards()` brings its copies up to date.
+- Renamed `ClusterAdmin` methods: `planNodesDrain` is now `planDrainNodes`, `findOrphanTables` is now
+  `checkOrphanTables`, `rebalance` is now `rebalanceCluster`.
+- `NodeIdMismatchException.nodesWithoutId` is now `nodesWithEmptyTable`.
+- `butcher`: the config file goes before the command, with `-c` or `--config`:
+  `butcher -c cluster.conf check-cluster`. Before, it came after the command.
+- `butcher`: commands don't give a new node its id anymore. Run `init-cluster` or `init-nodes` first: the other
+  commands refuse a node without an id.
+- `butcher`: `create-or-repair-shard-map` is replaced by `init-shards`, which creates the shard map, and `sync-shards`,
+  which brings its copies up to date.
+- `butcher`: the `find-orphans` check of `check-cluster` is now `orphan-tables`.
+- `butcher`: `check-cluster` exits with code 2 when a check finds something. Before, it exited with 0.
+
+### Added
+
+- `ClusterAdmin.initCluster()` sets up a cluster, or brings it up to date: it gives the new nodes their ids and creates
+  the shard map. `planInitCluster()` shows what it would do, and names the nodes that already hold messages. The steps
+  are methods too: `initNodes()` and `initShards()`, each with its plan, and `syncShards()`.
+- `ClusterAdmin.checkCluster()` runs all the checks, or only the `ClusterCheck`s you pass. `CheckResult` tells which
+  checks found something.
+- `butcher`: the `init-cluster`, `init-nodes`, `init-shards` and `sync-shards` commands. `--help` groups the commands
+  in five sections.
+
+### Changed
+
+- A shard that has no row on any node, for example in a new cluster, gets a node so that the shards are spread evenly
+  over the nodes. Before, the node was random.
+- `ClusterAdmin.checkCluster()` and `butcher check-cluster` throw `ShardsNotInitializedException` when no node has a
+  shard map: there is nothing to check yet.
+
+### Fixed
+
+- A new node could get the bucket of a removed node while that node's messages were still in the cluster. Then message
+  ids could repeat, and a later shard move could lose messages. Now a new node never gets a bucket that messages still
+  have ids from.
+
+## [0.241.0](https://github.com/vgv/kolbasa/compare/v0.240.0...v0.241.0) - 2026-12-05
+
+Highlights ([#183](https://github.com/vgv/kolbasa/pull/183)):
+
+- A copy of the shard map on every node
+- Upgrade to 0.240.0 first
+
+### Breaking changes
+
+- Upgrade to 0.240.0 first, then to this release. 0.240.0 adds the `revision` column to `q__shard`, and this release
+  doesn't. Without the column, every topology update fails with `Can't read or update q__shard on node …`.
+- `NodeId` is no longer a data class, so `copy()` and destructuring are gone. Write `NodeId(newId)` and `nodeId.id`
+  instead.
+
+### Schema
+
+- Every node of a cluster keeps its own copy of the shard map in `q__shard`, and for every shard the row with the
+  newest `revision` wins. The next topology update creates `q__shard` on the nodes that have none and copies the rows
+  there. Nothing is needed from you.
+
+### Added
+
+- `ClusterAdmin.checkShardMap()` returns a `ShardMapResult`: how the copies of the shard map differ, the shards that
+  have no row on any node, rows of shards that don't exist, and owners that are not in the node list. `CheckResult`
+  has it as `shardMap`.
+- `ClusterAdmin.createOrRepairShardMap()` creates the shard map of a new cluster, or brings its copies up to date, as
+  an application does on every topology update.
+- `butcher`: the `shard-map` check of `check-cluster`, and the `create-or-repair-shard-map` command.
+
+### Changed
+
+- A topology update reads the rows of a node's shard map only when their md5 differs from the map the application
+  already has.
+- A topology update that fails only at its last step, writing rows to a node's copy of the shard map, keeps the new
+  topology in use. The error still goes to the `TopologyUpdateErrorHandler` as `UpdateFailed`, and the next update
+  tries that node again.
+- A shard that has no row on any node gets a random node with the oldest revision, `1970-01-01 00:00:00+00`, so a real
+  row that turns up later on any node wins over it. Before, a missing shard got the time of the update.
+- `prepareMigration`, `moveData`, `finalizeMigration`, `rebalanceCluster` and `drainNodes` throw
+  `ClusterOperationException.IncompleteShardMapException` when a node has no `q__shard` or a shard has no row on any
+  node. `butcher` refuses before it asks.
+
 ## [0.240.0](https://github.com/vgv/kolbasa/compare/v0.239.0...v0.240.0) - 2026-11-22
 
 The first version of this changelog, nothing that changes kolbasa ([#159](https://github.com/vgv/kolbasa/pull/159)).

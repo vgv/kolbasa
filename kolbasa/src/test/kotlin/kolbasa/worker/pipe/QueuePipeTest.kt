@@ -2,6 +2,7 @@ package kolbasa.worker.pipe
 
 import kolbasa.cluster.Cluster
 import kolbasa.cluster.ClusterProducer
+import kolbasa.cluster.admin.initCluster
 import kolbasa.consumer.ReceiveOptions
 import kolbasa.consumer.datasource.DatabaseConsumer
 import kolbasa.producer.PartialInsert
@@ -418,6 +419,7 @@ class QueuePipeTest : AbstractPostgreSQLTest() {
     private val clusterNodes by lazy { listOf(dataSourceFirstSchema, dataSourceSecondSchema) }
 
     private fun clusterProducer(): ClusterProducer {
+        initCluster(clusterNodes)
         clusterNodes.forEach { SchemaHelpers.createOrUpdateQueues(it, to) }
         val cluster = Cluster(clusterNodes, emptyList())
         cluster.updateTopology()

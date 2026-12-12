@@ -22,17 +22,19 @@ data class NewNode(
  *
  * @property newNodes the nodes that have no id yet, in the order of their ids
  * @property initializedNodes the nodes that have their ids already. They stay as they are
- * @property unsafeNodes the new nodes that hold messages, in a cluster of more than one node. Alone, such a node becomes
- * a cluster of one node safely. With other nodes, its messages of shards that go to other nodes stay unread
+ * @property nonEmptyNodes the new nodes whose queues are not empty: a queue, a dead letter queue or an archive holds a
+ * message. Once such a node is set up, some or all of its messages will never be read. Consumers read a shard only on
+ * the node that owns it. A new cluster spreads the shards over all its nodes, and in a working cluster the shards
+ * belong to the other nodes already. With one node only, the list is empty: alone, the node gets every shard
  */
 data class InitNodesPlan(
     val newNodes: List<NewNode>,
     val initializedNodes: List<NodeId>,
-    val unsafeNodes: List<NodeId>,
+    val nonEmptyNodes: List<NodeId>,
 ) {
 
     /**
-     * True when every node has its id already, so [ClusterAdmin.initNodes] has nothing to do
+     * True when [ClusterAdmin.initNodes] would change something: some node has no id yet, and gets one
      */
-    val isEmpty: Boolean = newNodes.isEmpty()
+    val hasChanges: Boolean = newNodes.isNotEmpty()
 }

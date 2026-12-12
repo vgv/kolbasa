@@ -1,6 +1,5 @@
 package kolbasa.cluster.admin
 
-import kolbasa.cluster.Cluster
 import kolbasa.cluster.Shard
 import kolbasa.cluster.schema.ShardSchema
 import kolbasa.producer.ShardId
@@ -19,10 +18,9 @@ class SyncShardsKtTest : AbstractPostgreSQLTest() {
     @Test
     fun testSyncShards_CopiesDiffer() {
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
-        val nodes = ClusterHelpers.readOrCreateNodes(dataSources)
+        val nodes = initCluster(dataSources)
         val (first, second, third) = nodes.values.toList()
         val admin = ClusterAdmin(nodesById(dataSources))
-        Cluster(dataSources, emptyList()).updateTopology()
 
         // The first node has an edit by hand. The second copy has an older row, a row with the same revision and other nodes,
         // and no shard 7. No node has shard 8. The third node has lost its table
@@ -60,11 +58,10 @@ class SyncShardsKtTest : AbstractPostgreSQLTest() {
     @Test
     fun testSyncShards_NodeRejectsRows_OtherNodesSynced() {
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
-        val nodes = ClusterHelpers.readOrCreateNodes(dataSources)
+        val nodes = initCluster(dataSources)
         val (_, middle, last) = nodes.values.toList()
         val middleNode = nodes.keys.toList()[1].id
         val admin = ClusterAdmin(nodesById(dataSources))
-        Cluster(dataSources, emptyList()).updateTopology()
 
         listOf(middle, last).forEach { node ->
             node.useStatement { statement ->

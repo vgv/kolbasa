@@ -2,8 +2,9 @@ package kolbasa.cluster
 
 import kolbasa.cluster.admin.ClusterHelpers
 import kolbasa.cluster.schema.ShardCopies
+import kolbasa.cluster.schema.ShardMap
+import kolbasa.producer.ShardId
 import kolbasa.queue.Queue
-import kolbasa.schema.IdSchema
 import kolbasa.schema.Node
 import kolbasa.schema.NodeId
 import kolbasa.schema.SchemaHelpers
@@ -26,11 +27,12 @@ import javax.sql.DataSource
  *
  * A new instance knows nothing about the nodes yet. Before you use any of the four classes, start a
  * [ClusterTopologyUpdater] on the cluster: it reads the shard map now and keeps it fresh. If you skip this step,
- * every call to them fails with `Cluster topology isn't initialized`.
+ * every call to them fails with `The cluster topology hasn't been read yet`.
  *
- * Growing the cluster needs nothing from your code beyond the node list itself. Build the [Cluster] with a function
- * that returns the current nodes, and a node added to that list is picked up by the next topology update: your
- * queues are created on it, and shards can then be migrated to it.
+ * Growing the cluster needs nothing from your code beyond the node list itself. A new node is set up first, the way
+ * every node is: [ClusterAdmin.initCluster][kolbasa.cluster.admin.ClusterAdmin.initCluster] gives it its id and its
+ * copy of the shard map. Build the [Cluster] with a function that returns the current nodes, and a node added to that
+ * list is picked up by the next topology update: your queues are created on it, and shards can then be migrated to it.
  *
  * Queues work the same way. Build the [Cluster] with a function that returns the current queues, and a queue added
  * to that list is created on every node by the next topology update. To use it at once, call [updateTopology] right
@@ -115,11 +117,9 @@ class Cluster(
     /**
      * Reads the cluster topology once, right now, and returns when it is done.
      *
-     * One call asks every node for its identity, reads the shard ownership map, and – if the cluster has queues –
+     * One call reads the id of every node, reads the shard ownership map, and – if the cluster has queues –
      * creates or updates them on every node. Every node keeps a copy of the map, and for every shard the newest row of
-     * all the copies wins. The shards that no node has get owners spread evenly over the nodes, and their rows go to the
-     * node with the smallest id: that is how a fresh cluster is initialized. At the end, every node gets the rows its
-     * copy lacks.
+     * all the copies wins. At the end, every node gets the rows its copy lacks.
      *
      * Most applications never call this directly: [ClusterTopologyUpdater] calls it on a schedule. Call it yourself
      * when you have your own scheduler, or when you want the new topology at a known moment instead of waiting for the
@@ -136,6 +136,10 @@ class Cluster(
      * Other failures throw, a node that is down for example, or a shard map that can't be read. Then the old topology
      * stays. The one exception is a node that can't take the rows of the shard map: that is the last step, so the new
      * topology is already in use when the method throws, and the next update tries again.
+     *
+     * Every node must have its id, and the cluster its shard map, before the first update, see
+     * [ClusterAdmin.initCluster][kolbasa.cluster.admin.ClusterAdmin.initCluster]. A node without an id, two nodes with
+     * the same id, no shard map, or a shard that no node has a row for make the method throw before it writes anything.
      */
     @Synchronized
     fun updateTopology(): ClusterSchemaResult {
@@ -145,18 +149,20 @@ class Cluster(
         }
         val queues = queuesProvider.get()
 
-        val nodes = initNodes(dataSources)
+        val nodes = ClusterHelpers.readClusterNodes(dataSources)
         // A node that holds exactly our map isn't read, only its md5
         val shardMap = ShardCopies.read(nodes, topology?.shards ?: emptyMap(), topology?.shardsFingerprint)
+        checkComplete(shardMap)
+        val shardMapWithAllCopies = createMissingCopies(nodes, shardMap)
         val schemaResult = updateSchema(nodes, queues)
 
-        val newTopology = ClusterTopology(nodes.mapKeys { it.key.id }, shardMap.mergedShards)
+        val newTopology = ClusterTopology(nodes.mapKeys { it.key.id }, shardMapWithAllCopies.mergedShards)
         if (newTopology != topology) {
             topology = newTopology
         }
 
         // Last: a node that can't take the rows must not keep the new topology out
-        ShardCopies.repair(nodes, shardMap)
+        ShardCopies.repair(nodes, shardMapWithAllCopies)
 
         return schemaResult
     }
@@ -165,51 +171,52 @@ class Cluster(
      * Whether the cluster topology has been read at least once, by [updateTopology] or [ClusterTopologyUpdater.start].
      * Until then, every call to a [ClusterProducer], [ClusterConsumer], [ClusterMutator] or [ClusterInspector] fails.
      */
-    fun isInitialized(): Boolean {
+    fun hasTopology(): Boolean {
         return topology != null
     }
 
     internal fun getTopology(): ClusterTopology {
         return checkNotNull(topology) {
-            "Cluster topology isn't initialized, call updateTopology() or ClusterTopologyUpdater.start() first"
+            "The cluster topology hasn't been read yet. Call updateTopology() or ClusterTopologyUpdater.start() first"
         }
     }
 
-    private fun initNodes(dataSources: List<DataSource>): SortedMap<Node, DataSource> {
-        var nodes = ClusterHelpers.readOrCreateNodes(dataSources)
-
-        while (remapBucketIdentifiers(nodes)) {
-            nodes = ClusterHelpers.readOrCreateNodes(dataSources)
+    // A shard without a node can't be routed. Only an operator knows which node holds its messages, if any
+    private fun checkComplete(shardMap: ShardMap) {
+        check(shardMap.mergedShards.isNotEmpty()) {
+            "There is no shard map on any node. " + ClusterHelpers.INITIALIZE_CLUSTER_HINT
         }
 
-        return nodes
+        val shardsWithoutRow = shardMap.shardsWithoutRow()
+        check(shardsWithoutRow.isEmpty()) {
+            "The shard map is not complete: ${shardsWithoutRow.size} of ${ShardId.SHARD_COUNT} shards have no row " +
+                "on any node. Check the cluster"
+        }
     }
 
-    private fun remapBucketIdentifiers(nodes: SortedMap<Node, DataSource>): Boolean {
-        val existingBuckets = nodes.keys.map { it.identifiersBucket }.toSet()
-        val assignedBuckets = mutableSetOf<Int>()
-        var nextBucket = Node.MIN_BUCKET
-        var remappedAtLeastOnce = false
-
-        nodes.forEach { (node, dataSource) ->
-            val currentBucket = node.identifiersBucket
-
-            if (currentBucket in assignedBuckets) {
-                // if we are here, it means that the current bucket is already assigned to another node earlier
-                // we need to remap it to the next available bucket
-                while ((nextBucket in assignedBuckets) || (nextBucket in existingBuckets)) {
-                    nextBucket++
-                }
-
-                IdSchema.updateIdentifiersBucket(dataSource, currentBucket, nextBucket)
-                assignedBuckets += nextBucket
-                remappedAtLeastOnce = true
-            } else {
-                assignedBuckets += currentBucket
+    // TEMPORARY: the migration from kolbasa 0.240.0, which kept the shard map on one node only. A node without a copy
+    // gets an empty shard table here, and the repair at the end of the update fills it. Remove it once every cluster
+    // has run this version
+    private fun createMissingCopies(nodes: SortedMap<Node, DataSource>, shardMap: ShardMap): ShardMap {
+        val nodesWithoutCopy = sortedMapOf<Node, DataSource>()
+        for ((node, dataSource) in nodes) {
+            if (node !in shardMap.copies) {
+                nodesWithoutCopy[node] = dataSource
             }
         }
 
-        return remappedAtLeastOnce
+        if (nodesWithoutCopy.isEmpty()) {
+            return shardMap
+        }
+
+        ShardCopies.createTables(nodesWithoutCopy)
+
+        val copies = sortedMapOf<Node, Map<ShardId, Shard>>()
+        copies.putAll(shardMap.copies)
+        for (node in nodesWithoutCopy.keys) {
+            copies[node] = emptyMap()
+        }
+        return ShardMap(shardMap.mergedShards, copies)
     }
 
     private fun updateSchema(nodes: SortedMap<Node, DataSource>, queues: List<Queue<*>>): ClusterSchemaResult {

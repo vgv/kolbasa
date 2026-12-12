@@ -32,8 +32,8 @@ class InitClusterKtTest : AbstractPostgreSQLTest() {
         assertEquals(listOf(NODE_01, NODE_02, NODE_03), (0..2).map { plan.shards.owners.getValue(ShardId.of(it)) })
         // The new rows go to every copy, so there is nothing to sync
         assertEquals(0, plan.copiesToSync)
-        assertEquals(emptyList<NodeId>(), plan.unsafeNodes)
-        assertFalse(plan.isEmpty)
+        assertEquals(emptyList<NodeId>(), plan.nonEmptyNodes)
+        assertTrue(plan.hasChanges)
         // The plan changes nothing
         dataSources().forEach { node ->
             assertFalse(IdSchema.nodeTableExists(node))
@@ -48,7 +48,7 @@ class InitClusterKtTest : AbstractPostgreSQLTest() {
         assertTrue(admin.checkShardMap().isClean, "${admin.checkShardMap()}")
 
         // Nothing is left to do
-        assertTrue(admin.planInitCluster().isEmpty)
+        assertFalse(admin.planInitCluster().hasChanges)
         val again = admin.initCluster()
         assertEquals(emptyList<NodeId>(), again.initializedNodes)
         assertEquals(emptyMap<ShardId, NodeId>(), again.owners)
@@ -64,7 +64,7 @@ class InitClusterKtTest : AbstractPostgreSQLTest() {
 
         // The new node gets an id and a copy of the map. Every shard has a node already
         assertEquals(listOf(NewNode(NODE_03, Node.MIN_BUCKET + 2, hasMessages = false)), plan.nodes.newNodes)
-        assertTrue(plan.shards.isEmpty)
+        assertFalse(plan.shards.hasChanges)
         assertEquals(1, plan.copiesToSync)
 
         val result = admin.initCluster()
@@ -80,16 +80,15 @@ class InitClusterKtTest : AbstractPostgreSQLTest() {
         // A database used without a cluster: a queue with a message, and no q__node
         SchemaHelpers.createOrUpdateQueues(dataSourceFirstSchema, QUEUE)
         DatabaseProducer(dataSourceFirstSchema).send(QUEUE, "message").throwExceptionIfAny()
-        dataSourceFirstSchema.useStatement { statement -> statement.execute("drop table ${IdSchema.NODE_TABLE_NAME}") }
 
         // Alone, it becomes a cluster of one node, and that is safe
-        assertEquals(emptyList<NodeId>(), ClusterAdmin(mapOf(NODE_02 to dataSourceFirstSchema)).planInitCluster().unsafeNodes)
+        assertEquals(emptyList<NodeId>(), ClusterAdmin(mapOf(NODE_02 to dataSourceFirstSchema)).planInitCluster().nonEmptyNodes)
 
-        // Together with other nodes it is not: both the id and the shard map make it unsafe, and it is named once
+        // Together with other nodes it is not: both the id and the shard map list it, and it is named once
         val plan = ClusterAdmin(threeNodes()).planInitCluster()
-        assertEquals(listOf(NODE_02), plan.nodes.unsafeNodes)
-        assertEquals(listOf(NODE_02), plan.shards.unsafeNodes)
-        assertEquals(listOf(NODE_02), plan.unsafeNodes)
+        assertEquals(listOf(NODE_02), plan.nodes.nonEmptyNodes)
+        assertEquals(listOf(NODE_02), plan.shards.nonEmptyNodes)
+        assertEquals(listOf(NODE_02), plan.nonEmptyNodes)
     }
 
     @Test
@@ -101,6 +100,123 @@ class InitClusterKtTest : AbstractPostgreSQLTest() {
         }
 
         assertEquals(mapOf(WRONG_ID to NODE_01), exception.mismatches)
+    }
+
+    @Test
+    fun testInitCluster_DataSources_NewCluster() {
+        val ids = listOf(NodeId("node-0001"), NodeId("node-0002"), NodeId("node-0003"))
+
+        val plan = ClusterAdmin.planInitCluster(dataSources())
+
+        // The new nodes get their numbers in the order of the list
+        assertEquals(ids, plan.nodes.newNodes.map { node -> node.id })
+        assertEquals(emptyList<NodeId>(), plan.nonEmptyNodes)
+        // The plan changes nothing
+        dataSources().forEach { node -> assertFalse(IdSchema.nodeTableExists(node)) }
+
+        val result = ClusterAdmin.initCluster(dataSources())
+
+        assertEquals(ids, result.initializedNodes)
+        assertEquals(plan.shards.owners, result.owners)
+        assertEquals(ids, dataSources().map { node -> IdSchema.findNodeInfo(node)?.id })
+
+        // In another order, the nodes keep their ids and nothing is left to do
+        assertFalse(ClusterAdmin.planInitCluster(dataSources().reversed()).hasChanges)
+        assertEquals(emptyList<NodeId>(), ClusterAdmin.initCluster(dataSources().reversed()).initializedNodes)
+    }
+
+    @Test
+    fun testInitCluster_DataSources_LowestFreeNumber() {
+        // Set up by hand: node-01 takes number 1, and node-0003 takes 3
+        ClusterAdmin(mapOf(NodeId("node-01") to dataSource, NodeId("node-0003") to dataSourceFirstSchema)).initCluster()
+
+        val result = ClusterAdmin.initCluster(dataSources())
+
+        assertEquals(listOf(NodeId("node-0002")), result.initializedNodes)
+    }
+
+    @Test
+    fun testInitCluster_DataSources_OtherIdsTakeNoNumber() {
+        // Another prefix, and the prefix with something else than digits
+        ClusterAdmin(mapOf(NodeId("db-0001") to dataSource, NodeId("node-x1") to dataSourceFirstSchema)).initCluster()
+
+        val result = ClusterAdmin.initCluster(dataSources())
+
+        assertEquals(listOf(NodeId("node-0001")), result.initializedNodes)
+    }
+
+    @Test
+    fun testInitCluster_DataSources_Prefix() {
+        ClusterAdmin(mapOf(NodeId("node-0001") to dataSource)).initCluster()
+
+        val result = ClusterAdmin.initCluster(dataSources(), nodeIdPrefix = "db-")
+
+        // node-0001 has another prefix, so the numbers of db- start from 1
+        assertEquals(listOf(NodeId("db-0001"), NodeId("db-0002")), result.initializedNodes)
+    }
+
+    @Test
+    fun testPlanInitCluster_DataSources_NodeWithMessages() {
+        SchemaHelpers.createOrUpdateQueues(dataSourceFirstSchema, QUEUE)
+        DatabaseProducer(dataSourceFirstSchema).send(QUEUE, "message").throwExceptionIfAny()
+
+        // The non-empty node is named by the id it gets
+        assertEquals(listOf(NodeId("node-0002")), ClusterAdmin.planInitCluster(dataSources()).nonEmptyNodes)
+    }
+
+    @Test
+    fun testInitCluster_DataSources_NodeTableWithoutRow() {
+        IdSchema.createAndInitIdTable(dataSourceFirstSchema, NODE_02, identifierBucket = Node.MIN_BUCKET)
+        dataSourceFirstSchema.useStatement { statement -> statement.execute("delete from ${IdSchema.NODE_TABLE_NAME}") }
+
+        val exception = assertThrows<IllegalStateException> {
+            ClusterAdmin.initCluster(dataSources())
+        }
+
+        val message = exception.message.orEmpty()
+        assertTrue(message.startsWith("Nodes with a q__node table without its row:\n  node 2 of 3 ("), message)
+        assertTrue(
+            message.endsWith(
+                "\nIf a node holds no data yet, drop q__node there and run again. Otherwise, restore the row by hand"
+            ),
+            message
+        )
+        // Nothing is written: the other nodes get no id
+        assertFalse(IdSchema.nodeTableExists(dataSource))
+        assertFalse(IdSchema.nodeTableExists(dataSourceSecondSchema))
+    }
+
+    @Test
+    fun testInitCluster_DataSources_SameId() {
+        ClusterAdmin(mapOf(NODE_01 to dataSource)).initCluster()
+
+        // One database twice in the list
+        val exception = assertThrows<IllegalStateException> {
+            ClusterAdmin.initCluster(listOf(dataSource, dataSourceFirstSchema, dataSource))
+        }
+
+        val message = exception.message.orEmpty()
+        assertTrue(message.startsWith("Nodes have the same id:\n  node-01: node 1 of 3 ("), message)
+        assertFalse(IdSchema.nodeTableExists(dataSourceFirstSchema))
+    }
+
+    @Test
+    fun testInitCluster_DataSources_WrongArguments() {
+        assertThrows<IllegalArgumentException> { ClusterAdmin.planInitCluster(emptyList()) }
+        assertThrows<IllegalArgumentException> { ClusterAdmin.initCluster(emptyList()) }
+
+        // An id is the prefix and four digits, 100 characters at most
+        val exception = assertThrows<IllegalArgumentException> {
+            ClusterAdmin.initCluster(dataSources(), nodeIdPrefix = "x".repeat(97))
+        }
+        assertEquals(
+            "Node id prefix is 97 characters long, at most 96 are allowed: a node id is the prefix and 4 digits, " +
+                "100 characters at most",
+            exception.message
+        )
+
+        val result = ClusterAdmin.initCluster(listOf(dataSource), nodeIdPrefix = "x".repeat(96))
+        assertEquals(listOf(NodeId("x".repeat(96) + "0001")), result.initializedNodes)
     }
 
     // ---------- helpers ----------

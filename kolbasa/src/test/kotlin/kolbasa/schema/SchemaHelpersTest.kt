@@ -1,14 +1,17 @@
 package kolbasa.schema
 
+import kolbasa.producer.datasource.DatabaseProducer
 import kolbasa.test.AbstractPostgreSQLTest
 import kolbasa.queue.*
 import kolbasa.queue.meta.FieldOption
 import kolbasa.queue.meta.MetaField
 import kolbasa.queue.meta.Metadata
 import kolbasa.utils.JdbcHelpers.readInt
+import kolbasa.utils.JdbcHelpers.useStatement
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Disabled
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.fail
 import java.time.Duration
 import kotlin.random.Random
@@ -37,25 +40,22 @@ class SchemaHelpersTest : AbstractPostgreSQLTest() {
             SchemaHelpers.createOrUpdateQueues(dataSource, randomQueues)
         }
         // Direct database checks, all tables and indexes should be created
-        // +1 because of the q__node table (that is always created by the library) and its primary key index
-        assertEquals(queues + 1, dataSource.readInt(tablesSql))
-        assertEquals(queues * 6 + 1, dataSource.readInt(indexesSql))
+        assertEquals(queues, dataSource.readInt(tablesSql))
+        assertEquals(queues * 6, dataSource.readInt(indexesSql))
         assertTrue(emptyDatabaseMillis < 12_000, "Creating $queues tables took too long: $emptyDatabaseMillis) ms")
 
 
         // ------------------------------------------------------------------------------------
         // Second test - drop half of the tables and measure time to create or update all tables again
         SchemaHelpers.deleteQueues(dataSource, randomQueues.shuffled().take(queues / 2))
-        // +1 because of the q__node table (that is always created by the library) and its primary key index
-        assertEquals(queues / 2 + 1, dataSource.readInt(tablesSql))
-        assertEquals(queues * 3 + 1, dataSource.readInt(indexesSql))
+        assertEquals(queues / 2, dataSource.readInt(tablesSql))
+        assertEquals(queues * 3, dataSource.readInt(indexesSql))
         val halfDatabaseMillis = measureTimeMillis {
             SchemaHelpers.createOrUpdateQueues(dataSource, randomQueues)
         }
         // All tables and indexes should be created again
-        // +1 because of the q__node table (that is always created by the library) and its primary key index
-        assertEquals(queues + 1, dataSource.readInt(tablesSql))
-        assertEquals(queues * 6 + 1, dataSource.readInt(indexesSql))
+        assertEquals(queues, dataSource.readInt(tablesSql))
+        assertEquals(queues * 6, dataSource.readInt(indexesSql))
         assertTrue(halfDatabaseMillis < 6_000, "Creating $queues tables took too long: $halfDatabaseMillis) ms")
 
 
@@ -65,9 +65,8 @@ class SchemaHelpersTest : AbstractPostgreSQLTest() {
             SchemaHelpers.createOrUpdateQueues(dataSource, randomQueues)
         }
         // All tables and indexes should remain the same
-        // +1 because of the q__node table (that is always created by the library) and its primary key index
-        assertEquals(queues + 1, dataSource.readInt(tablesSql))
-        assertEquals(queues * 6 + 1, dataSource.readInt(indexesSql))
+        assertEquals(queues, dataSource.readInt(tablesSql))
+        assertEquals(queues * 6, dataSource.readInt(indexesSql))
         assertTrue(upToDateDatabaseMillis < 1000, "Creating $queues tables took too long: $upToDateDatabaseMillis) ms")
     }
 
@@ -286,6 +285,45 @@ class SchemaHelpersTest : AbstractPostgreSQLTest() {
         assertFalse(functionExists("q_put_queue_put"))
     }
 
+    @Test
+    fun testCreateOrUpdate_StandaloneDatabase() {
+        val queue = Queue.of("test_queue", PredefinedDataTypes.String)
+
+        SchemaHelpers.createOrUpdateQueues(dataSource, queue)
+
+        // No q__node: only the cluster setup creates it. The ids come from the first bucket
+        assertFalse(tableExists(IdSchema.NODE_TABLE_NAME))
+        assertEquals(Node.MIN_BUCKET, bucketOfNewMessage(queue))
+    }
+
+    @Test
+    fun testCreateOrUpdate_BucketFromNodeTable() {
+        val queue = Queue.of("test_queue", PredefinedDataTypes.String)
+        IdSchema.createAndInitIdTable(dataSource, NodeId("node-01"), identifierBucket = 5)
+
+        SchemaHelpers.createOrUpdateQueues(dataSource, queue)
+
+        assertEquals(5, bucketOfNewMessage(queue))
+    }
+
+    @Test
+    fun testCreateOrUpdate_NodeTableWithoutRow_NothingCreated() {
+        val queue = Queue.of("test_queue", PredefinedDataTypes.String)
+        IdSchema.createAndInitIdTable(dataSource, NodeId("node-01"), identifierBucket = 5)
+        dataSource.useStatement { statement -> statement.execute("delete from ${IdSchema.NODE_TABLE_NAME}") }
+
+        val exception = assertThrows<IllegalStateException> {
+            SchemaHelpers.createOrUpdateQueues(dataSource, queue)
+        }
+
+        assertEquals(
+            "Table q__node has no active row, so the id range of the queue tables is unknown. Drop q__node. " +
+                "On a cluster node, then initialize the cluster again, with the node's old id on its line",
+            exception.message
+        )
+        assertFalse(tableExists(queue.dbTableName))
+    }
+
 
     @Test
     fun testGenerateSchema_CheckDurationBiggerThanMaxInt() {
@@ -341,6 +379,12 @@ class SchemaHelpersTest : AbstractPostgreSQLTest() {
     }
 
     // ---- Helpers ----
+
+    // The bucket that the id of a new message comes from: the high bits of the id
+    private fun bucketOfNewMessage(queue: Queue<String>): Int {
+        val sent = DatabaseProducer(dataSource).send(queue, "message").onlySuccessful().single()
+        return (sent.id.localId shr Node.BITS_TO_HOLD_ID_VALUE).toInt()
+    }
 
     private fun tableExists(tableName: String): Boolean {
         val query = """select count(*)

@@ -6,6 +6,7 @@ import kolbasa.cluster.admin.check.SchemaConsistency
 import kolbasa.cluster.admin.check.ShardBalance
 import kolbasa.cluster.admin.check.ShardMapState
 import kolbasa.producer.ShardId
+import kolbasa.schema.IdSchema
 import kolbasa.schema.NodeId
 import javax.sql.DataSource
 
@@ -23,8 +24,8 @@ import javax.sql.DataSource
  * Creating a ClusterAdmin touches no database: it only remembers the nodes. That matters because an operator
  * reaches for it exactly when a cluster is in a bad state, and a tool that repaired the schema or seeded the
  * shard table on its way in would destroy the evidence it was asked to look at. Compare with
- * [Cluster][kolbasa.cluster.Cluster], which does initialize what it needs when it starts, and is therefore
- * the wrong thing to diagnose a cluster with.
+ * [Cluster][kolbasa.cluster.Cluster], which writes when it starts: it creates the queues on every node and brings
+ * the copies of the shard map up to date. That makes it the wrong thing to diagnose a cluster with.
  *
  * Every method first checks that every node can be reached, and fails with
  * [ClusterOperationException.NodesUnreachableException] naming the ones that can't.
@@ -33,6 +34,9 @@ import javax.sql.DataSource
  * listed under in [nodes], and every other method checks that before anything else. A node without an id fails with
  * [ClusterOperationException.NodesNotInitializedException], a node with another id with
  * [ClusterOperationException.NodeIdMismatchException].
+ *
+ * To set a cluster up without choosing the ids, use [initCluster][Companion.initCluster] with a list of data sources: it
+ * gives the new nodes ids of its own, `node-0001`, `node-0002` and so on.
  *
  * Nothing here holds a connection open, so one instance can be kept for as long as its [nodes] are valid,
  * and all of its methods may be called from several threads at once.
@@ -49,86 +53,6 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
     }
 
     /**
-     * Reports what [initCluster] would do: which nodes get an id, which shards get a node, and how many copies of the
-     * shard map get rows from the others. Changes nothing
-     *
-     * Like [planInitNodes], it works on nodes without an id. Their shards are worked out for the ids they are listed
-     * under, which are the ids they get.
-     *
-     * A node that holds messages is not refused. It is in [InitClusterPlan.unsafeNodes] when the cluster has other nodes
-     * as well, and the node gets an id or the cluster gets its first shard map.
-     *
-     * @throws ClusterOperationException.NodeIdMismatchException if a node has another id, or a `q__node` table without
-     * its row
-     * @throws ClusterOperationException.NoFreeBucketException if every bucket is taken by a node, or by messages with
-     * ids from it
-     */
-    fun planInitCluster(): InitClusterPlan {
-        ClusterHelpers.checkReachable(nodes)
-        return planInitCluster(nodes)
-    }
-
-    /**
-     * Sets the cluster up, or brings it up to date: [initNodes], then [initShards], then [syncShards]
-     *
-     * On a new cluster that gives every node its id and creates the shard map on every node. On a cluster with a new
-     * node, it gives that node its id and a copy of the map. On a cluster that is set up already it does nothing, so
-     * it is safe to call again. If a step fails, the steps after it don't run: call it again once the cause is fixed.
-     *
-     * This doesn't look at [planInitCluster], and sets the cluster up on an unsafe plan as well: read the plan first.
-     *
-     * @throws ClusterOperationException.NodeIdMismatchException if a node has another id, or a `q__node` table without
-     * its row. Then nothing is written
-     * @throws ClusterOperationException.NoFreeBucketException if every bucket is taken by a node, or by messages with
-     * ids from it
-     */
-    fun initCluster(): InitClusterResult {
-        ClusterHelpers.checkReachable(nodes)
-        return initCluster(nodes)
-    }
-
-    /**
-     * Reports which nodes [initNodes] would give an id, and with which bucket. Changes nothing
-     *
-     * Like [planInitCluster], and unlike the other methods here, it works on nodes without an id: they are what it
-     * reports.
-     *
-     * A new node that holds messages is not refused. It is in [InitNodesPlan.unsafeNodes] when the cluster has other
-     * nodes as well.
-     *
-     * @throws ClusterOperationException.NodeIdMismatchException if a node has another id, or a `q__node` table without
-     * its row
-     * @throws ClusterOperationException.NoFreeBucketException if every bucket is taken by a node, or by messages with
-     * ids from it
-     */
-    fun planInitNodes(): InitNodesPlan {
-        ClusterHelpers.checkReachable(nodes)
-        return planInitNodes(nodes)
-    }
-
-    /**
-     * Gives every node without an id the one it is listed under in [nodes], and a bucket of its own
-     *
-     * A new node gets the lowest bucket that no other node uses and that no message of the cluster has an id from, the
-     * nodes in the order of their ids: a removed node's messages keep its bucket taken. If a node has another id, or a
-     * `q__node` table without its row, no node gets an id: a wrong id means the node list is wrong, and a wrong list
-     * must not set up anything.
-     *
-     * This doesn't look at [planInitNodes], and gives an unsafe node its id as well: read the plan first. Call this
-     * before a [Cluster][kolbasa.cluster.Cluster] sees the new nodes. A Cluster gives a node without an id a random one.
-     *
-     * @return the nodes this call gave an id to. A node that another process set up at the same moment is not among them
-     * @throws ClusterOperationException.NodeIdMismatchException if a node has another id, or a `q__node` table without
-     * its row
-     * @throws ClusterOperationException.NoFreeBucketException if every bucket is taken by a node, or by messages with
-     * ids from it
-     */
-    fun initNodes(): List<NodeId> {
-        ClusterHelpers.checkReachable(nodes)
-        return initNodes(nodes)
-    }
-
-    /**
      * Runs [checks], all of them by default, and returns what they found. Changes nothing
      *
      * Every check is a method of its own as well, see [ClusterCheck]. Unlike them, this refuses a cluster that has no
@@ -141,38 +65,6 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
     fun checkCluster(checks: Set<ClusterCheck> = ClusterCheck.entries.toSet()): CheckResult {
         ClusterHelpers.checkReachable(nodes)
         return checkCluster(nodes, checks)
-    }
-
-    /**
-     * Reports how the shards are spread across the nodes, and a minimum-movement rebalance if they are uneven
-     */
-    fun checkShardBalance(): ShardBalanceResult {
-        ClusterHelpers.checkReachable(nodes)
-        return ShardBalance.check(nodes)
-    }
-
-    /**
-     * Reports what the cluster would look like with [drainedNodes] holding nothing, and the moves that get
-     * it there
-     *
-     * Reads like [checkShardBalance] and changes nothing. [ShardBalanceResult.currentDistribution] shows
-     * [drainedNodes] with everything they hold now, [ShardBalanceResult.proposedMoves] names the nodes that
-     * would take those shards over.
-     *
-     * Only the shards of [drainedNodes] are proposed, spread over the remaining nodes as evenly as they go.
-     * The nodes that stay are left alone, so the cluster can be uneven afterwards.
-     *
-     * [drainedNodes] must not be empty.
-     *
-     * @throws ClusterOperationException.DrainUnknownNodeException if a node in [drainedNodes] is not a member
-     * of this cluster
-     * @throws ClusterOperationException.DrainLastNodeException if [drainedNodes] are all the nodes of this
-     * cluster
-     */
-    fun planDrainNodes(drainedNodes: Set<NodeId>): ShardBalanceResult {
-        requireNodesToDrain(drainedNodes)
-        ClusterHelpers.checkReachable(nodes)
-        return ShardBalance.check(nodes, drainedNodes)
     }
 
     /**
@@ -209,11 +101,99 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
         return ShardMapState.check(nodes)
     }
 
+    // -------------------------------------------------------------------------------------------
+
+    /**
+     * Reports what [initCluster] would do: which nodes get an id, which shards get a node, and how many copies of the
+     * shard map get rows from the others. Changes nothing
+     *
+     * Like [planInitNodes], it works on nodes without an id. Their shards are worked out for the ids they are listed
+     * under, which are the ids they get.
+     *
+     * A node whose queues are not empty is not refused. It is in [InitClusterPlan.nonEmptyNodes] when the cluster has
+     * other nodes as well, and the node gets an id or the cluster gets its first shard map.
+     *
+     * @throws ClusterOperationException.NodeIdMismatchException if a node has another id, or a `q__node` table without
+     * its row
+     * @throws ClusterOperationException.NoFreeBucketException if every bucket is taken by a node, or by messages with
+     * ids from it
+     */
+    fun planInitCluster(): InitClusterPlan {
+        ClusterHelpers.checkReachable(nodes)
+        return planInitCluster(nodes)
+    }
+
+    /**
+     * Sets the cluster up, or brings it up to date: [initNodes], then [initShards], then [syncShards]
+     *
+     * On a new cluster that gives every node its id and creates the shard map on every node. On a cluster with a new
+     * node, it gives that node its id and a copy of the map. On a cluster that is set up already it does nothing, so
+     * it is safe to call again. If a step fails, the steps after it don't run: call it again once the cause is fixed.
+     *
+     * This doesn't look at [planInitCluster], and sets up non-empty nodes as well, see
+     * [InitClusterPlan.nonEmptyNodes]: read the plan first.
+     *
+     * @throws ClusterOperationException.NodeIdMismatchException if a node has another id, or a `q__node` table without
+     * its row. Then nothing is written
+     * @throws ClusterOperationException.NoFreeBucketException if every bucket is taken by a node, or by messages with
+     * ids from it
+     */
+    fun initCluster(): InitClusterResult {
+        ClusterHelpers.checkReachable(nodes)
+        return initCluster(nodes)
+    }
+
+    // -------------------------------------------------------------------------------------------
+
+    /**
+     * Reports which nodes [initNodes] would give an id, and with which bucket. Changes nothing
+     *
+     * Like [planInitCluster], and unlike the other methods here, it works on nodes without an id: they are what it
+     * reports.
+     *
+     * A new node whose queues are not empty is not refused. It is in [InitNodesPlan.nonEmptyNodes] when the cluster has
+     * other nodes as well.
+     *
+     * @throws ClusterOperationException.NodeIdMismatchException if a node has another id, or a `q__node` table without
+     * its row
+     * @throws ClusterOperationException.NoFreeBucketException if every bucket is taken by a node, or by messages with
+     * ids from it
+     */
+    fun planInitNodes(): InitNodesPlan {
+        ClusterHelpers.checkReachable(nodes)
+        return planInitNodes(nodes)
+    }
+
+    /**
+     * Gives every node without an id the one it is listed under in [nodes], and a bucket of its own
+     *
+     * A new node gets the lowest bucket that no other node uses and that no message of the cluster has an id from, the
+     * nodes in the order of their ids: a removed node's messages keep its bucket taken. If a node has another id, or a
+     * `q__node` table without its row, no node gets an id: a wrong id means the node list is wrong, and a wrong list
+     * must not set up anything.
+     *
+     * This doesn't look at [planInitNodes], and gives a non-empty node its id as well, see [InitNodesPlan.nonEmptyNodes]:
+     * read the plan first. Call this before a [Cluster][kolbasa.cluster.Cluster] sees the new nodes: a Cluster refuses
+     * a node without an id.
+     *
+     * @return the nodes this call gave an id to. A node that another process set up at the same moment is not among them
+     * @throws ClusterOperationException.NodeIdMismatchException if a node has another id, or a `q__node` table without
+     * its row
+     * @throws ClusterOperationException.NoFreeBucketException if every bucket is taken by a node, or by messages with
+     * ids from it
+     */
+    fun initNodes(): List<NodeId> {
+        ClusterHelpers.checkReachable(nodes)
+        return initNodes(nodes)
+    }
+
+    // -------------------------------------------------------------------------------------------
+
     /**
      * Reports which node [initShards] would give every shard that has no row on any node. Changes nothing
      *
-     * A node that holds messages is not refused. It is in [InitShardsPlan.unsafeNodes] when the cluster gets its first
-     * shard map and has other nodes as well.
+     * A node whose queues are not empty is not refused. It is in [InitShardsPlan.nonEmptyNodes] when the cluster gets
+     * its first shard map and has other nodes as well.
      */
     fun planInitShards(): InitShardsPlan {
         ClusterHelpers.checkReachable(nodes)
@@ -224,8 +204,8 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
      * Reports which shards [initShards] would give [target]: every shard that has no row on any node, or only [shards].
      * Changes nothing
      *
-     * It refuses the same way as [initShards] with a target does. A node that holds messages is in
-     * [InitShardsPlan.unsafeNodes] when the cluster gets its first shard map, has other nodes as well, and the node is
+     * It refuses the same way as [initShards] with a target does. A node whose queues are not empty is in
+     * [InitShardsPlan.nonEmptyNodes] when the cluster gets its first shard map, has other nodes as well, and the node is
      * not [target].
      *
      * @throws ClusterOperationException.MoveToNonExistingNodeException if [target] is not a node of this cluster
@@ -240,7 +220,8 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
     /**
      * Gives a node to every shard that has no row on any node: the node with the fewest shards at that moment, the
      * smallest id of them on a tie. On a cluster without a shard map that is every shard, spread evenly over the nodes,
-     * so this is how a new map is created.
+     * so this is how a new map is created. Applications don't do it: a [Cluster][kolbasa.cluster.Cluster] refuses a map
+     * with a shard that no node has a row for.
      *
      * Every node gets a shard table if it has none, and the new rows. They have the initial revision, so a real row wins
      * over them, even one that turns up later. A shard that has a row on some node stays as it is, and so do copies
@@ -249,7 +230,8 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
      * A node that takes no rows doesn't stop the others. Then this throws, with the name of that node. The new rows are
      * in effect once one node has them, and [syncShards] brings them to the other nodes once they are back.
      *
-     * This doesn't look at [planInitShards], and gives the shards out on an unsafe plan as well: read the plan first.
+     * This doesn't look at [planInitShards], and gives the shards out when there are non-empty nodes as well, see
+     * [InitShardsPlan.nonEmptyNodes]: read the plan first.
      *
      * @return the node of every shard this call gave one to, read back after the write. Empty when every shard has a
      * row already
@@ -266,11 +248,7 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
      * A shard that has a row on some node has a node already, and changing it is a migration, see [prepareMigration].
      * So if one of [shards] has a row, no shard gets a node.
      *
-     * Running applications give the shards without a row a node on their next topology update, spread evenly over the
-     * nodes. So this is for a cluster with no application running.
-     *
-     * @return the node of every shard this call gave one to, read back after the write. An application may have given a
-     * shard a node at the same moment and won: then that shard has another node than [target]
+     * @return the node of every shard this call gave one to, read back after the write
      * @throws ClusterOperationException.MoveToNonExistingNodeException if [target] is not a node of this cluster
      * @throws ClusterOperationException.ShardsAlreadyInitializedException if a shard of [shards] has a row on some node
      */
@@ -279,6 +257,8 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
         ClusterHelpers.checkReachable(nodes)
         return initShards(nodes, target, shards)
     }
+
+    // -------------------------------------------------------------------------------------------
 
     /**
      * Brings the copies of the shard map on the nodes up to date, the way an application does on every topology update
@@ -300,6 +280,106 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
         ClusterHelpers.checkReachable(nodes)
         return syncShards(nodes)
     }
+
+    // -------------------------------------------------------------------------------------------
+
+    /**
+     * Reports how the shards are spread across the nodes, and a minimum-movement rebalance if they are uneven
+     */
+    fun checkShardBalance(): ShardBalanceResult {
+        ClusterHelpers.checkReachable(nodes)
+        return ShardBalance.check(nodes)
+    }
+
+    /**
+     * Evens the shards out across the cluster, [shardsPerRound] of them at a time
+     *
+     * [checkShardBalance]'s plan, carried out instead of printed. While the plan has anything in it, this
+     * prepares a batch of at most [shardsPerRound] shards, moves their rows, finalizes them and reads the
+     * plan again. Every round is [prepareMigration], [moveData] and [finalizeMigration] in that order, and
+     * [progress] reports each one.
+     *
+     * [shardsPerRound] is a decision about pause, not about speed. A shard between prepare and finalize is
+     * consumed by no node, so its messages wait for the rows to arrive. A round of ten leaves 1% of the
+     * queue unread at a time, a round of a thousand leaves all of it. On the other hand, every round costs
+     * its own prepare and finalize.
+     *
+     * An interrupted run leaves the finished rounds done and the running one mid-migration.
+     * [checkMigrationState] reports it, [moveData] and [finalizeMigration] complete it. This also refuses
+     * to start while any shard is migrating: it finalizes every migrating shard, not only its own, and it
+     * will not adopt a migration it did not start.
+     *
+     * @throws ClusterOperationException.ShardsNotInitializedException if there is no shard map on any node, see
+     * [initCluster]
+     * @throws ClusterOperationException.IncompleteShardMapException if the shard map is not complete, see
+     * [initShards] and [syncShards]
+     * @throws ClusterOperationException.MigrationAlreadyInFlightException if a shard is already migrating
+     */
+    @JvmOverloads
+    fun rebalanceCluster(shardsPerRound: Int, progress: ProgressCallback = ProgressCallback.Ignore) {
+        ClusterHelpers.checkReachable(nodes)
+        rebalance(nodes, drainedNodes = emptySet(), shardsPerRound = shardsPerRound, progressCallback = progress)
+    }
+
+    // -------------------------------------------------------------------------------------------
+
+    /**
+     * Reports what the cluster would look like with [drainedNodes] holding nothing, and the moves that get
+     * it there
+     *
+     * Reads like [checkShardBalance] and changes nothing. [ShardBalanceResult.currentDistribution] shows
+     * [drainedNodes] with everything they hold now, [ShardBalanceResult.proposedMoves] names the nodes that
+     * would take those shards over.
+     *
+     * Only the shards of [drainedNodes] are proposed, spread over the remaining nodes as evenly as they go.
+     * The nodes that stay are left alone, so the cluster can be uneven afterwards.
+     *
+     * [drainedNodes] must not be empty.
+     *
+     * @throws ClusterOperationException.DrainUnknownNodeException if a node in [drainedNodes] is not a member
+     * of this cluster
+     * @throws ClusterOperationException.DrainLastNodeException if [drainedNodes] are all the nodes of this
+     * cluster
+     */
+    fun planDrainNodes(drainedNodes: Set<NodeId>): ShardBalanceResult {
+        requireNodesToDrain(drainedNodes)
+        ClusterHelpers.checkReachable(nodes)
+        return ShardBalance.check(nodes, drainedNodes)
+    }
+
+    /**
+     * Moves everything [drainedNodes] own onto the other nodes, [shardsPerRound] shards at a time
+     *
+     * What [planDrainNodes] proposes, carried out the way [rebalanceCluster] carries out a balance plan. Pause,
+     * interruption and a migration already in flight all work the same way there.
+     *
+     * It ends when [drainedNodes] own nothing: nothing is produced to them and nothing is consumed from
+     * them. Only their shards are moved, so the cluster can be left uneven. [rebalanceCluster] is what evens it out.
+     *
+     * [drainedNodes] must not be empty.
+     *
+     * @throws ClusterOperationException.DrainUnknownNodeException if a node in [drainedNodes] is not a member
+     * of this cluster
+     * @throws ClusterOperationException.DrainLastNodeException if [drainedNodes] are all the nodes of this
+     * cluster
+     * @throws ClusterOperationException.ShardsNotInitializedException if there is no shard map on any node, see
+     * [initCluster]
+     * @throws ClusterOperationException.IncompleteShardMapException if the shard map is not complete, see
+     * [initShards] and [syncShards]
+     * @throws ClusterOperationException.MigrationAlreadyInFlightException if a shard is already migrating
+     */
+    @JvmOverloads
+    fun drainNodes(
+        drainedNodes: Set<NodeId>,
+        shardsPerRound: Int,
+        progress: ProgressCallback = ProgressCallback.Ignore
+    ) {
+        requireNodesToDrain(drainedNodes)
+        ClusterHelpers.checkReachable(nodes)
+        rebalance(nodes, drainedNodes, shardsPerRound = shardsPerRound, progressCallback = progress)
+    }
+
+    // -------------------------------------------------------------------------------------------
 
     /**
      * Marks [shards] as migrating to [target], the first of the three migration steps
@@ -343,68 +423,6 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
     }
 
     /**
-     * Evens the shards out across the cluster, [shardsPerRound] of them at a time
-     *
-     * [checkShardBalance]'s plan, carried out instead of printed. While the plan has anything in it, this
-     * prepares a batch of at most [shardsPerRound] shards, moves their rows, finalizes them and reads the
-     * plan again. Every round is [prepareMigration], [moveData] and [finalizeMigration] in that order, and
-     * [progress] reports each one.
-     *
-     * [shardsPerRound] is a decision about pause, not about speed. A shard between prepare and finalize is
-     * consumed by no node, so its messages wait for the rows to arrive. A round of ten leaves 1% of the
-     * queue unread at a time, a round of a thousand leaves all of it. On the other hand, every round costs
-     * its own prepare and finalize.
-     *
-     * An interrupted run leaves the finished rounds done and the running one mid-migration.
-     * [checkMigrationState] reports it, [moveData] and [finalizeMigration] complete it. This also refuses
-     * to start while any shard is migrating: it finalizes every migrating shard, not only its own, and it
-     * will not adopt a migration it did not start.
-     *
-     * @throws ClusterOperationException.ShardsNotInitializedException if there is no shard map on any node, see
-     * [initCluster]
-     * @throws ClusterOperationException.IncompleteShardMapException if the shard map is not complete, see
-     * [initShards] and [syncShards]
-     * @throws ClusterOperationException.MigrationAlreadyInFlightException if a shard is already migrating
-     */
-    @JvmOverloads
-    fun rebalanceCluster(shardsPerRound: Int, progress: ProgressCallback = ProgressCallback.Ignore) {
-        ClusterHelpers.checkReachable(nodes)
-        rebalance(nodes, drainedNodes = emptySet(), shardsPerRound = shardsPerRound, progressCallback = progress)
-    }
-
-    /**
-     * Moves everything [drainedNodes] own onto the other nodes, [shardsPerRound] shards at a time
-     *
-     * What [planDrainNodes] proposes, carried out the way [rebalanceCluster] carries out a balance plan. Pause,
-     * interruption and a migration already in flight all work the same way there.
-     *
-     * It ends when [drainedNodes] own nothing: nothing is produced to them and nothing is consumed from
-     * them. Only their shards are moved, so the cluster can be left uneven. [rebalanceCluster] is what evens it out.
-     *
-     * [drainedNodes] must not be empty.
-     *
-     * @throws ClusterOperationException.DrainUnknownNodeException if a node in [drainedNodes] is not a member
-     * of this cluster
-     * @throws ClusterOperationException.DrainLastNodeException if [drainedNodes] are all the nodes of this
-     * cluster
-     * @throws ClusterOperationException.ShardsNotInitializedException if there is no shard map on any node, see
-     * [initCluster]
-     * @throws ClusterOperationException.IncompleteShardMapException if the shard map is not complete, see
-     * [initShards] and [syncShards]
-     * @throws ClusterOperationException.MigrationAlreadyInFlightException if a shard is already migrating
-     */
-    @JvmOverloads
-    fun drainNodes(
-        drainedNodes: Set<NodeId>,
-        shardsPerRound: Int,
-        progress: ProgressCallback = ProgressCallback.Ignore
-    ) {
-        requireNodesToDrain(drainedNodes)
-        ClusterHelpers.checkReachable(nodes)
-        rebalance(nodes, drainedNodes, shardsPerRound = shardsPerRound, progressCallback = progress)
-    }
-
-    /**
      * Hands the migrating shards over to their new node, the last migration step
      *
      * Only call it once [moveData] has nothing left to copy: it stops consuming the shards from their old
@@ -421,6 +439,8 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
         finalize(nodes, progress)
     }
 
+    // -------------------------------------------------------------------------------------------
+
     /**
      * With no nodes to drain the plan would be a plain rebalance, which is not what the caller asked for
      */
@@ -428,5 +448,69 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
         require(drainedNodes.isNotEmpty()) {
             "Nodes to drain must not be empty"
         }
+    }
+
+    companion object {
+
+        /**
+         * Reports what [initCluster] with these arguments would do. Changes nothing
+         *
+         * The nodes get their ids the same way as in [initCluster]. The rest is the same as in
+         * [ClusterAdmin.planInitCluster]: the plan has the new nodes under the ids they get.
+         *
+         * @throws IllegalStateException if a node has a `q__node` table without its row, or two nodes have the same id
+         * @throws ClusterOperationException.NoFreeBucketException if every bucket is taken by a node, or by messages with
+         * ids from it
+         */
+        @JvmStatic
+        @JvmOverloads
+        fun planInitCluster(dataSources: List<DataSource>, nodeIdPrefix: String = DEFAULT_NODE_ID_PREFIX): InitClusterPlan {
+            requireDataSources(dataSources, nodeIdPrefix)
+            ClusterHelpers.checkReachable(dataSources)
+            return planInitCluster(nodesWithIds(dataSources, nodeIdPrefix))
+        }
+
+        /**
+         * Sets the cluster of [dataSources] up, or brings it up to date, the same way as [ClusterAdmin.initCluster]. The
+         * nodes come without ids: a node that has its id keeps it, and a new node gets one here
+         *
+         * The id of a new node is [nodeIdPrefix] and the lowest free number: `node-0001`, `node-0002` and so on, the new
+         * nodes in the order of [dataSources]. An id that is the prefix and digits takes its number, `node-01` takes 1 as
+         * well. An id with another prefix takes none: a new id can't be the same as it. Once a node has its id, its place
+         * in the list doesn't matter.
+         *
+         * On a cluster that is set up already it does nothing, so it is safe to call on every start. Like
+         * [ClusterAdmin.initCluster], this doesn't look at the plan, and sets up non-empty nodes as well, see
+         * [InitClusterPlan.nonEmptyNodes]: read [planInitCluster] with the same arguments first.
+         *
+         * @param nodeIdPrefix the start of the id of a new node, before the four digits of its number
+         * @throws IllegalStateException if a node has a `q__node` table without its row, or two nodes have the same id.
+         * Then nothing is written
+         * @throws ClusterOperationException.NodeIdMismatchException if another process gave a new node another id at the
+         * same moment
+         * @throws ClusterOperationException.NoFreeBucketException if every bucket is taken by a node, or by messages with
+         * ids from it
+         */
+        @JvmStatic
+        @JvmOverloads
+        fun initCluster(dataSources: List<DataSource>, nodeIdPrefix: String = DEFAULT_NODE_ID_PREFIX): InitClusterResult {
+            requireDataSources(dataSources, nodeIdPrefix)
+            ClusterHelpers.checkReachable(dataSources)
+            return initCluster(nodesWithIds(dataSources, nodeIdPrefix))
+        }
+
+        private fun requireDataSources(dataSources: List<DataSource>, nodeIdPrefix: String) {
+            require(dataSources.isNotEmpty()) {
+                "Cluster node list must not be empty"
+            }
+
+            val maxPrefixLength = IdSchema.ID_COLUMN_LENGTH - NODE_NUMBER_LENGTH
+            require(nodeIdPrefix.length <= maxPrefixLength) {
+                "Node id prefix is ${nodeIdPrefix.length} characters long, at most $maxPrefixLength are allowed: a node id " +
+                    "is the prefix and $NODE_NUMBER_LENGTH digits, ${IdSchema.ID_COLUMN_LENGTH} characters at most"
+            }
+        }
+
+        private const val DEFAULT_NODE_ID_PREFIX = "node-"
     }
 }

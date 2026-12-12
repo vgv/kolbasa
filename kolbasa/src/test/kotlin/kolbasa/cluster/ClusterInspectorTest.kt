@@ -1,5 +1,6 @@
 package kolbasa.cluster
 
+import kolbasa.cluster.admin.initCluster
 import kolbasa.test.AbstractPostgreSQLTest
 import kolbasa.consumer.ReceiveOptions
 import kolbasa.consumer.datasource.DatabaseConsumer
@@ -40,6 +41,7 @@ class ClusterInspectorTest : AbstractPostgreSQLTest() {
 
     @BeforeEach
     fun before() {
+        initCluster(dataSources)
         dataSources.forEach { ds ->
             SchemaHelpers.createOrUpdateQueues(ds, queue)
         }

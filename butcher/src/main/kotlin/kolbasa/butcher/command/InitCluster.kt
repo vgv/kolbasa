@@ -20,7 +20,7 @@ internal class InitCluster : MutatingClusterCommand(name = "init-cluster") {
         val butcher = butcher()
 
         val plan = butcher.planInitCluster()
-        if (plan.isEmpty) {
+        if (!plan.hasChanges) {
             // Nothing to agree to, and the report says how the copies are
             return verticalLayout {
                 cell(plan.render())
@@ -55,10 +55,10 @@ internal class InitCluster : MutatingClusterCommand(name = "init-cluster") {
 
     private fun describe(plan: InitClusterPlan): String {
         val parts = mutableListOf<String>()
-        if (!plan.nodes.isEmpty) {
+        if (plan.nodes.hasChanges) {
             parts += "${plan.nodes.newNodes.size} node(s) will get an id"
         }
-        if (!plan.shards.isEmpty) {
+        if (plan.shards.hasChanges) {
             parts += "${plan.shards.owners.size} shard(s) will get a node"
         }
         if (plan.copiesToSync > 0) {

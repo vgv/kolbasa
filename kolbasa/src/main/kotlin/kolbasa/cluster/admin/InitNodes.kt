@@ -19,13 +19,13 @@ internal fun planInitNodes(dataSources: Map<NodeId, DataSource>): InitNodesPlan 
     }
 
     // Alone, a node with messages is a standalone database that becomes a cluster, and that is safe
-    val unsafeNodes = if (dataSources.size > 1) {
+    val nonEmptyNodes = if (dataSources.size > 1) {
         newNodes.filter { node -> node.hasMessages }.map { node -> node.id }
     } else {
         emptyList()
     }
 
-    return InitNodesPlan(newNodes, tables.found.keys.sorted(), unsafeNodes)
+    return InitNodesPlan(newNodes, tables.found.keys.sorted(), nonEmptyNodes)
 }
 
 /**

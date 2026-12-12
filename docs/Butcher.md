@@ -145,8 +145,8 @@ stops and changes nothing. The error shows the node's real id next to each wrong
 `Initialized node <id>`, and gives the node its copy of the shard map. Every other command refuses a node
 without an id.
 
-Do this **before** the application's `Cluster` sees the new node. `Cluster` gives a node with no id a random
-one, and then the line no longer matches.
+Do this **before** the application's `Cluster` sees the new node. `Cluster` refuses a node with no id: every
+topology update fails until the node has one.
 
 A cluster that already runs has its ids already. To find them, run `select id from q__node` on each node, or
 run `check-cluster` with any ids and read the error.
@@ -202,7 +202,7 @@ butcher has ten commands. `butcher --help` lists them in five groups, and so doe
 | `check-cluster` | no | yes | seconds | anytime — diagnostics |
 | `init-cluster` | yes (only `q__node` of a new node, and `q__shard`) | yes — a cluster that is set up is left alone | seconds | a new cluster before the first application starts, or a new node before the application's `Cluster` sees it |
 | `init-nodes` | yes (only `q__node` of a new node) | yes — a node with an id is left alone | seconds | a new node, before the application's `Cluster` sees it |
-| `init-shards` | yes (only `q__shard`) | yes — a shard that has a row is left alone | seconds | a new cluster before the first application starts |
+| `init-shards` | yes (only `q__shard`) | yes — a shard that has a row is left alone | seconds | a new cluster before the first application starts, or shards that lost their row on every node |
 | `sync-shards` | yes (only `q__shard`) | yes — it writes only what is still missing | seconds | copies of the map that differ, with no application running |
 | `rebalance-cluster` | yes (whole rounds) | yes — it reads the plan again and does what is left | minutes to hours | to even out a cluster |
 | `drain-nodes` | yes (whole rounds) | yes — same | minutes to hours | to take nodes out of a cluster |
@@ -499,19 +499,20 @@ node-03: 1024 row(s) of the shard map changed
 Shard map: all 3 copies are the same
 ```
 
-A node that holds messages gets a warning before the question. On a cluster without a shard map:
+A node that is not empty gets a warning before the question. On a cluster without a shard map:
 
 ```
-node-03 has messages, and the cluster has no shard map yet. Initializing it together with other nodes is unsafe:
-the messages of the shards that go to other nodes stay unread. Initialize the cluster with this node alone first,
-then add the other nodes.
+node-03 is not empty: its queues hold messages. The cluster has no shard map yet, and the new map will give some
+of the shards to other nodes. The messages of those shards on node-03 will never be read. Initialize the cluster
+with this node alone first, then add the other nodes, see "From a standalone database to a cluster" in
+https://github.com/vgv/kolbasa/blob/main/docs/Cluster%20architecture.md#from-a-standalone-database-to-a-cluster
 ```
 
 That is how a database used without a cluster grows into one. `init-cluster` with a config of its line alone
 gives it every shard. Then `init-cluster` with the full config gives the other nodes their ids and a copy of the
-map, and `rebalance-cluster` moves shards to them together with their messages. A node with messages and no id
-that joins a cluster with a map gets a warning of its own: its messages stay unread, as its shards belong to other
-nodes. The whole procedure is in
+map, and `rebalance-cluster` moves shards to them together with their messages. A node that is not empty and has
+no id yet gets a warning of its own when it joins a cluster with a map: the shards belong to other nodes already,
+so its messages will never be read. The whole procedure is in
 [Cluster architecture.md](Cluster%20architecture.md#from-a-standalone-database-to-a-cluster).
 
 If a step fails, the steps after it don't run. Fix the cause and run the command again: it does only what is
@@ -546,17 +547,19 @@ Initialized node node-03
 
 If every node has its id already, it says so and asks nothing.
 
-A node that holds messages but has no id gets a warning before the question:
+A node that is not empty and has no id yet gets a warning before the question:
 
 ```
-node-03 has messages but no id yet. Initializing it together with other nodes is unsafe: its messages of shards
-that go to other nodes stay unread. To grow a standalone node into a cluster, init it alone first, see Butcher.md.
+node-03 is not empty: its queues hold messages. Other nodes will own some or all of the shards: a new cluster
+spreads them over all its nodes, and in a working cluster they belong to the other nodes already. The messages of
+those shards on node-03 will never be read, see "From a standalone database to a cluster" in
+https://github.com/vgv/kolbasa/blob/main/docs/Cluster%20architecture.md#from-a-standalone-database-to-a-cluster
 ```
 
-Such a node was used without a cluster, or has lost its `q__node`. Its messages of shards that other nodes own are
-never read: consumers read a shard on the node that owns it. Its message ids are no risk: the node doesn't get the
-bucket they come from, and neither does any other. Alone, with a config of one line, the node becomes a cluster of
-one node, and that is safe, see
+Such a node was used without a cluster, or has lost its `q__node`. Consumers read a shard only on the node that owns
+it, so its messages of the shards that other nodes own will never be read. Its message ids are no risk: the node
+doesn't get the bucket they come from, and neither does any other. Alone, with a config of one line, the node becomes
+a cluster of one node, and that is safe, see
 [Cluster architecture.md](Cluster%20architecture.md#from-a-standalone-database-to-a-cluster). The warning is not
 a refusal: answer no to stop.
 
@@ -576,8 +579,9 @@ nodes take turns, so the map starts out even. This is how a new shard map is mad
 Every node gets a `q__shard` if it has none, and the new rows. The rows have the oldest revision there is, so any
 real row wins over them, see [Cluster architecture.md](Cluster%20architecture.md#cluster-topology). A shard that
 has a row on some node is left alone, and so are copies that differ: that is [`sync-shards`](#sync-shards).
-Applications fill the shards without a row on every topology update too, so the command is for a new cluster
-before the first application starts, or for rows lost on every node while no application runs.
+Applications don't do it: they refuse a map with a shard that has no row on any node, and their topology updates
+fail until the shard has one. So the command is for a new cluster before the first application starts, and for
+rows lost on every node.
 
 Before the question it prints how many shards every node gets:
 
@@ -607,29 +611,26 @@ Error: Shard(s) 700 have a node already. Initializing gives a node only to a sha
 node of a shard, migrate it
 ```
 
-Use the options on a cluster with no application running. An application gives the shards without a row a node
-on its next topology update, spread evenly. If it does that at the same moment as the command, its row can win.
-The command reads the rows back and names such shards:
+Use the options when you know where the messages of such shards are: rows lost on every node in a cluster that
+works, for example. A shard whose messages are on `node-02` goes back to `node-02`.
 
-```
-Shard(s) 5 went to node-01: an application gave them a node at the same moment
-```
-
-A node that holds messages gets a warning before the question, when the cluster has no shard map yet and has
+A node that is not empty gets a warning before the question, when the cluster has no shard map yet and has
 other nodes as well:
 
 ```
-node-03 has messages, and the cluster has no shard map yet. Creating it together with other nodes is unsafe: the
-messages of the shards that go to other nodes stay unread. To grow a standalone node into a cluster, give it
-every shard with --target=node-03, then rebalance the cluster.
+node-03 is not empty: its queues hold messages. The cluster has no shard map yet, and the new map will give some
+of the shards to other nodes. The messages of those shards on node-03 will never be read. To grow a standalone node
+into a cluster, give it every shard with --target=node-03, then rebalance the cluster, see "From a standalone
+database to a cluster" in
+https://github.com/vgv/kolbasa/blob/main/docs/Cluster%20architecture.md#from-a-standalone-database-to-a-cluster
 ```
 
-Such a node was used without a cluster. Its messages are spread over all 1024 shards, and most of the shards go
-to the other nodes. Consumers read a shard on the node that owns it, so those messages are never read. With
-`--target=node-03` the node gets every shard, and its messages stay readable. `rebalance-cluster` then moves
+Such a node was used without a cluster. Its messages are spread over all 1024 shards, and most of the shards will
+go to the other nodes. Consumers read a shard only on the node that owns it, so those messages will never be read.
+With `--target=node-03` the node gets every shard, and its messages stay readable. `rebalance-cluster` then moves
 shards to the other nodes together with their messages. The node that gets every shard is never warned about,
 and neither is a node alone in its config. The warning is not a refusal: answer no to stop. On a cluster that
-has a map already, messages on the nodes are normal, and there is no warning.
+has a map already, every working node is not empty, and there is no warning.
 
 A node that takes no rows doesn't stop the others. The command then fails with the name of that node. The new
 rows are in effect once one node has them: once the node is back, run `sync-shards`.
@@ -1114,7 +1115,7 @@ the fix:
 | table schemas differ between nodes | `move-data` found a table whose shape differs between nodes. | Resolve the drift first — run `check-cluster --checks=schema-consistency` to see exactly what differs, then re-run schema generation (start a `Cluster` against the lagging node) or restore the missing objects. Then re-run `move-data`. |
 | shards are already migrating | `rebalance-cluster` or `drain-nodes` on a cluster where something is mid-migration: an interrupted run of either, or a hand-driven migration in progress. The message counts the shards and names the nodes they are going to. | Finish that migration: `move-data` until it reports zero, then `finalize-migration`. Then run the command again; it picks up from the distribution it finds. `check-cluster --checks=migration-state` is the same information in advance. |
 | no shard map on any node | `check-cluster`, or a command that moves shards, on a cluster nobody has set up: a new cluster, or a config that points at the wrong databases. | Run `init-cluster`. If applications already work with this cluster, check first that the config points at the right databases. |
-| the shard map is not complete | A command that moves shards, on a cluster where a node has no `q__shard` or some shard has no row on any node: a new cluster no application has started yet, a new node no application has seen yet, or a table dropped by hand. The message names the nodes and counts the shards. | If some shard has no row on any node, run `init-shards`. If only a node lacks its `q__shard`, run `sync-shards`. Or start an application, and run the command again. `check-cluster --checks=shard-map` shows the same in advance. |
+| the shard map is not complete | A command that moves shards, on a cluster where a node has no `q__shard` or some shard has no row on any node: a new node set up with `init-nodes` alone, or rows or a table deleted by hand. The message names the nodes and counts the shards. | If some shard has no row on any node, run `init-shards`: applications refuse such a map too. If only a node lacks its `q__shard`, run `sync-shards`, or start an application: it creates the missing table. Then run the command again. `check-cluster --checks=shard-map` shows the same in advance. |
 | node is not a member of this cluster | `drain-nodes --nodes=X` where X is not a node id of the cluster. The message lists the ids that do exist. | Use an id from the config file. |
 | draining would leave the cluster without a node | `drain-nodes` naming every node of the cluster. Their shards would have nowhere to go. | Add a node and let it join first, or drop the queues instead of draining them. |
 
@@ -1176,7 +1177,7 @@ val nodes = mapOf(NodeId("node-01") to node01, NodeId("node-02") to node02, Node
 val admin = ClusterAdmin(nodes)   // the same DataSources a Cluster is given, by node id
 
 // What init-cluster is: the plan first, then the setup. initNodes(), initShards() and syncShards() are its steps
-if (admin.planInitCluster().unsafeNodes.isEmpty()) {
+if (admin.planInitCluster().nonEmptyNodes.isEmpty()) {
     admin.initCluster()
 }
 
@@ -1209,8 +1210,9 @@ if (!balance.isBalanced) {
 
 Creating a `ClusterAdmin` touches no database: it only remembers the nodes. That matters because you reach for it
 when a cluster is already in a bad state, and a tool that repaired the schema or seeded the shard table on
-its way in would destroy the evidence it was asked to look at. (`Cluster` does initialize what it needs when
-it starts, which is why it is the wrong thing to diagnose a cluster with.)
+its way in would destroy the evidence it was asked to look at. (`Cluster` writes when it starts: it creates the
+queues on every node and brings the copies of the shard map up to date. That is why it is the wrong thing to
+diagnose a cluster with.)
 
 Every call starts with two checks. First, every node must be reachable: if one isn't, the call fails with
 `NodesUnreachableException`, which names every such node. A long `rebalanceCluster` or `drainNodes` checks this

@@ -11,7 +11,7 @@ import kolbasa.cluster.admin.InitClusterPlan
  * Presentation only: it belongs to the CLI, and nothing except console output may depend on it.
  */
 internal fun InitClusterPlan.render(): Widget = verticalLayout {
-    if (isEmpty) {
+    if (!hasChanges) {
         cell(TextColors.green("The cluster is initialized already"))
         return@verticalLayout
     }
@@ -30,16 +30,24 @@ internal fun InitClusterPlan.render(): Widget = verticalLayout {
         cell("$copiesToSync of $copies copies of the shard map will be brought up to date")
     }
 
-    unsafeNodes.forEach { node ->
-        // A node is unsafe for the shard map only while there is none, and then the way out is to start with it alone
-        val warning = if (node in shards.unsafeNodes) {
-            "${node.id} has messages, and the cluster has no shard map yet. Initializing it together with other nodes " +
-                "is unsafe: the messages of the shards that go to other nodes stay unread. Initialize the cluster " +
-                "with this node alone first, then add the other nodes."
+    nonEmptyNodes.forEach { node ->
+        // The shard plan lists a node only while the cluster has no map. Otherwise the node is new and joins a cluster
+        // that has one
+        val warning = if (node in shards.nonEmptyNodes) {
+            "${node.id} is not empty: its queues hold messages. The cluster has no shard map yet, and the new map will " +
+                "give some of the shards to other nodes. The messages of those shards on ${node.id} will never be " +
+                "read. Initialize the cluster with this node alone first, then add the other nodes, " +
+                STANDALONE_TO_CLUSTER_DOC
         } else {
-            "${node.id} has messages but no id yet. Adding it to this cluster is unsafe: its messages stay unread, as " +
-                "its shards belong to other nodes."
+            "${node.id} is not empty: its queues hold messages. The shards of this cluster belong to other nodes " +
+                "already, so the messages on ${node.id} will never be read. A database with messages can't join a " +
+                "working cluster, " + STANDALONE_TO_CLUSTER_DOC
         }
         cell(TextColors.yellow(warning))
     }
 }
+
+// Where the docs tell how a database with messages becomes a cluster: the section name, for a reader whose browser
+// doesn't follow the anchor, and the link
+internal const val STANDALONE_TO_CLUSTER_DOC = "see \"From a standalone database to a cluster\" in " +
+    "https://github.com/vgv/kolbasa/blob/main/docs/Cluster%20architecture.md#from-a-standalone-database-to-a-cluster"

@@ -1,6 +1,5 @@
 package kolbasa.schema
 
-import kolbasa.utils.Helpers
 import kolbasa.utils.JdbcHelpers.inTransaction
 import kolbasa.utils.JdbcHelpers.usePreparedStatement
 import kolbasa.utils.JdbcHelpers.useStatement
@@ -8,9 +7,6 @@ import java.sql.Statement
 import javax.sql.DataSource
 
 internal object IdSchema {
-
-    private const val NODE_ID_ALPHABET = "abcdefghijkmnopqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-    private const val NODE_ID_DEFAULT_LENGTH = 16
 
     // q__node
     const val NODE_TABLE_NAME = Const.INTERNAL_KOLBASA_TABLE_PREFIX + "node"
@@ -41,11 +37,6 @@ internal object IdSchema {
 
     private val SELECT_ACTIVE_NODE_STATEMENT =
         "select $ID_COLUMN_NAME, $IDENTIFIERS_BUCKET_COLUMN_NAME from $NODE_TABLE_NAME where $STATUS_COLUMN_NAME='$ACTIVE_STATUS'"
-
-    fun createAndInitIdTable(dataSource: DataSource, identifierBucket: Int = Node.MIN_BUCKET): Boolean {
-        val nodeId = NodeId(Helpers.randomString(NODE_ID_DEFAULT_LENGTH, NODE_ID_ALPHABET))
-        return createAndInitIdTable(dataSource, nodeId, identifierBucket)
-    }
 
     /**
      * Creates `q__node` with [nodeId] and [identifierBucket], unless the table already exists
@@ -94,23 +85,21 @@ internal object IdSchema {
     }
 
     /**
-     * The active row of `q__node`. Throws if there is none, unlike [findNodeInfo]
+     * The bucket of the message ids on this database: the one in `q__node`, or [Node.MIN_BUCKET] if there is no
+     * `q__node`. Throws if `q__node` has no active row: the bucket is unknown then
      */
-    fun readNodeInfo(dataSource: DataSource): Node {
-        return checkNotNull(findNodeInfo(dataSource)) {
-            "Table $NODE_TABLE_NAME is empty, but it must contain at least one active entry. Did you forget to call " +
-                "kolbasa.schema.SchemaHelpers.generateCreateOrUpdateStatements() method?  Query: '$SELECT_ACTIVE_NODE_STATEMENT'"
+    fun readIdentifiersBucket(dataSource: DataSource): Int {
+        if (!nodeTableExists(dataSource)) {
+            // A standalone database. A cluster node gets q__node when the cluster is set up
+            return Node.MIN_BUCKET
         }
-    }
 
-    fun updateIdentifiersBucket(dataSource: DataSource, oldBucket: Int, newBucket: Int): Boolean {
-        val sql = """
-            update $NODE_TABLE_NAME set $IDENTIFIERS_BUCKET_COLUMN_NAME=$newBucket
-            where $STATUS_COLUMN_NAME='$ACTIVE_STATUS' and $IDENTIFIERS_BUCKET_COLUMN_NAME=$oldBucket"""
-
-        val rowsUpdated = dataSource.useStatement { statement -> statement.executeUpdate(sql) }
-
-        return rowsUpdated > 0
+        val node = checkNotNull(findNodeInfo(dataSource)) {
+            "Table $NODE_TABLE_NAME has no active row, so the id range of the queue tables is unknown. " +
+                "Drop $NODE_TABLE_NAME. On a cluster node, then initialize the cluster again, " +
+                "with the node's old id on its line"
+        }
+        return node.identifiersBucket
     }
 
 }

@@ -65,17 +65,6 @@ internal object Helpers {
     }
 
     /**
-     * Generates a random string of the specified length using characters from the specified alphabet.
-     */
-    fun randomString(length: Int, alphabet: String): String {
-        val sb = StringBuilder(length)
-        (1..length).forEach { _ ->
-            sb.append(alphabet.random())
-        }
-        return sb.toString()
-    }
-
-    /**
      * Returns the number of bytes [value] would occupy when encoded as UTF-8.
      *
      * Equivalent to `value.toByteArray(Charsets.UTF_8).size`, but computes the length by

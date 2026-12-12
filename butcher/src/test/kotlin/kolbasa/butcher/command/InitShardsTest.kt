@@ -92,15 +92,18 @@ class InitShardsTest : AbstractPostgreSQLTest() {
 
         val result = run(answer = "n")
 
-        assertTrue(result.output.contains("node-02 has messages, and the cluster has no shard map yet"), result.output)
+        assertTrue(
+            result.output.contains("node-02 is not empty: its queues hold messages. The cluster has no shard map yet"),
+            result.output
+        )
         // A warning, not a refusal: the question is still asked
         assertTrue(result.output.contains("1024 shard(s) will get a node. Continue?"), result.output)
-        assertFalse(result.output.contains("node-01 has messages"), result.output)
+        assertFalse(result.output.contains("node-01 is not empty"), result.output)
 
         // The node that gets every shard keeps its messages readable
         val target = run("--target=node-02", answer = "n")
         assertTrue(target.output.contains("node-02: gets 1024 shard(s)"), target.output)
-        assertFalse(target.output.contains("has messages"), target.output)
+        assertFalse(target.output.contains("is not empty"), target.output)
     }
 
     @Test
@@ -169,32 +172,6 @@ class InitShardsTest : AbstractPostgreSQLTest() {
 
         assertEquals(1, result.statusCode, result.output)
         assertTrue(result.output.contains("Target node node-99 is not a member of this cluster"), result.output)
-    }
-
-    @Test
-    fun testAnotherNodeWonTheRace() {
-        // The nodes get their tables, with shard 0
-        run("--target=node-02 --shards=0 --yes")
-        // An application gives shard 5 to node-01 at the same moment: its row is on the node with the smallest id first.
-        // Every new row of shard 5 on that node turns into that one
-        execute(
-            dataSource,
-            "create function application_row() returns trigger language plpgsql as " +
-                "'begin if new.shard = 5 then new.producer_node = ''node-01''; new.consumer_node = ''node-01''; end if; " +
-                "return new; end'"
-        )
-        execute(
-            dataSource,
-            "create trigger application_row before insert on q__shard for each row execute procedure application_row()"
-        )
-
-        val result = run("--target=node-03 --shards=5,6 --yes")
-
-        assertEquals(0, result.statusCode, result.output)
-        assertTrue(result.output.contains("node-01: got 1 shard(s)"), result.output)
-        assertTrue(result.output.contains("node-03: got 1 shard(s)"), result.output)
-        val text = result.output.replace(Regex("\\s+"), " ")
-        assertTrue(text.contains("Shard(s) 5 went to node-01: an application gave them a node at the same moment"), text)
     }
 
     @Test

@@ -11,7 +11,7 @@ import kolbasa.cluster.admin.InitShardsPlan
  * Presentation only: it belongs to the CLI, and nothing except console output may depend on it.
  */
 internal fun InitShardsPlan.render(): Widget = verticalLayout {
-    if (isEmpty) {
+    if (!hasChanges) {
         cell(TextColors.green("Every shard has a node already"))
         return@verticalLayout
     }
@@ -21,12 +21,13 @@ internal fun InitShardsPlan.render(): Widget = verticalLayout {
         cell("${node.id}: gets $shards shard(s)")
     }
 
-    unsafeNodes.forEach { node ->
+    nonEmptyNodes.forEach { node ->
         cell(
             TextColors.yellow(
-                "${node.id} has messages, and the cluster has no shard map yet. Creating it together with other nodes " +
-                    "is unsafe: the messages of the shards that go to other nodes stay unread. To grow a standalone " +
-                    "node into a cluster, give it every shard with --target=${node.id}, then rebalance the cluster."
+                "${node.id} is not empty: its queues hold messages. The cluster has no shard map yet, and the new map " +
+                    "will give some of the shards to other nodes. The messages of those shards on ${node.id} will " +
+                    "never be read. To grow a standalone node into a cluster, give it every shard with " +
+                    "--target=${node.id}, then rebalance the cluster, " + STANDALONE_TO_CLUSTER_DOC
             )
         )
     }

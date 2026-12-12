@@ -1,7 +1,6 @@
 package kolbasa.cluster.admin
 
 import kolbasa.test.AbstractPostgreSQLTest
-import kolbasa.cluster.Cluster
 import kolbasa.cluster.fillShardTableAtRandom
 import kolbasa.cluster.fillShardTableEvenly
 import kolbasa.cluster.schema.ShardSchema
@@ -72,10 +71,29 @@ class ClusterAdminTest : AbstractPostgreSQLTest() {
     }
 
     @Test
+    fun testUnreachableNodeIsNamedByPlace() {
+        val unreachable = PGSimpleDataSource().apply {
+            serverNames = arrayOf("127.0.0.1")
+            portNumbers = intArrayOf(9)
+            databaseName = "there-is-no-such-database"
+        }
+        val dataSources = listOf(dataSource, unreachable)
+
+        listOf<() -> Unit>({ ClusterAdmin.planInitCluster(dataSources) }, { ClusterAdmin.initCluster(dataSources) })
+            .forEach { method ->
+                val exception = assertThrows<ClusterOperationException.NodesUnreachableException> { method() }
+
+                // The ids are not known yet, so the message names the node by its place in the list
+                assertEquals(emptyList<NodeId>(), exception.nodes)
+                assertTrue("Can't connect to 1 of 2 cluster nodes:\n  node 2 of 2 (" in exception.message, exception.message)
+            }
+    }
+
+    @Test
     fun testChecksWriteNothing_NewCluster() {
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
-        // Only the node ids exist, as after the first check-cluster
-        val nodes = ClusterHelpers.readOrCreateNodes(dataSources)
+        // Only the node ids exist, as after init-nodes
+        val nodes = initNodes(dataSources)
 
         // A write would fail: the transactions of these nodes are read only
         val admin = ClusterAdmin(nodesById(dataSources).mapValues { (_, node) -> ReadOnlyDataSource(node) })
@@ -89,7 +107,7 @@ class ClusterAdminTest : AbstractPostgreSQLTest() {
     @Test
     fun testChecksWriteNothing_CopiesDiffer() {
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
-        val nodes = ClusterHelpers.readOrCreateNodes(dataSources)
+        val nodes = initNodes(dataSources)
         val (first, second, _) = nodes.values.toList()
 
         // The first copy has not all the shards, the second one has other rows, and the third node has no table. The trigger
@@ -182,7 +200,7 @@ class ClusterAdminTest : AbstractPostgreSQLTest() {
     @Test
     fun testCheckShardMap() {
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
-        val nodes = ClusterHelpers.readOrCreateNodes(dataSources)
+        val nodes = initNodes(dataSources)
         val (firstNode, secondNode, thirdNode) = nodes.keys.map { it.id }
         val (first, second, _) = nodes.values.toList()
         val admin = ClusterAdmin(nodesById(dataSources))
@@ -190,8 +208,8 @@ class ClusterAdminTest : AbstractPostgreSQLTest() {
         // No map yet
         assertTrue(admin.checkShardMap().isMissing)
 
-        // An application has started: the same map on every node
-        Cluster(dataSources, emptyList()).updateTopology()
+        // The cluster is set up: the same map on every node
+        admin.initShards()
         assertTrue(admin.checkShardMap().isClean, "${admin.checkShardMap()}")
 
         // The second copy lacks a shard and has a row of a shard that doesn't exist, the third node has lost its table, and
@@ -228,7 +246,7 @@ class ClusterAdminTest : AbstractPostgreSQLTest() {
     @Test
     fun testOperationsNeedAShardMap_NewCluster() {
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
-        val node = ClusterHelpers.readOrCreateNodes(dataSources).keys.first().id
+        val node = initNodes(dataSources).keys.first().id
         // The transactions of these nodes are read only, so an operation that writes before it refuses fails otherwise
         val admin = ClusterAdmin(nodesById(dataSources).mapValues { (_, node) -> ReadOnlyDataSource(node) })
 
@@ -242,7 +260,7 @@ class ClusterAdminTest : AbstractPostgreSQLTest() {
     @Test
     fun testOperationsNeedACompleteShardMap_NodeWithoutTable() {
         val dataSources = seededCluster()
-        val (lastNode, last) = ClusterHelpers.readOrCreateNodes(dataSources).entries.last()
+        val (lastNode, last) = readNodes(dataSources).entries.last()
         last.useStatement { it.execute("drop table ${ShardSchema.SHARD_TABLE_NAME}") }
 
         assertEveryOperationRefuses(dataSources, setOf(lastNode.id), emptySet())
@@ -264,7 +282,7 @@ class ClusterAdminTest : AbstractPostgreSQLTest() {
     fun testPlanDrainNodesProposesEverythingTheNodeHolds() {
         val dataSources = seededCluster()
         val admin = ClusterAdmin(nodesById(dataSources))
-        val drainedNode = ClusterHelpers.readOrCreateNodes(dataSources).keys.first().id
+        val drainedNode = readNodes(dataSources).keys.first().id
 
         val plan = admin.planDrainNodes(setOf(drainedNode))
 
@@ -280,7 +298,7 @@ class ClusterAdminTest : AbstractPostgreSQLTest() {
     @Test
     fun testPlanDrainNodesRefusesANodeThatIsNotInTheCluster() {
         val dataSources = seededCluster()
-        val knownNode = ClusterHelpers.readOrCreateNodes(dataSources).keys.first().id
+        val knownNode = readNodes(dataSources).keys.first().id
 
         val exception = assertThrows<ClusterOperationException.DrainUnknownNodeException> {
             ClusterAdmin(nodesById(dataSources)).planDrainNodes(setOf(NodeId("there-is-no-such-node")))
@@ -294,8 +312,7 @@ class ClusterAdminTest : AbstractPostgreSQLTest() {
     @Test
     fun testPlanDrainNodesRefusesTheOnlyNodeOfACluster() {
         val dataSources = listOf(dataSource)
-        val theOnlyNode = ClusterHelpers.readOrCreateNodes(dataSources).keys.first().id
-        seedShardTable(dataSources)
+        val theOnlyNode = initCluster(dataSources).keys.first().id
 
         // Emptying it would leave its shards nowhere to go
         assertThrows<ClusterOperationException.DrainLastNodeException> {
@@ -319,7 +336,7 @@ class ClusterAdminTest : AbstractPostgreSQLTest() {
     @Test
     fun testNewShardMapIsEven() {
         val dataSources = seededCluster()
-        val nodes = ClusterHelpers.readOrCreateNodes(dataSources).keys.map { it.id }
+        val nodes = readNodes(dataSources).keys.map { it.id }
 
         // The nodes take turns in the order of their ids: the first one gets shard 0, and the one shard left over
         assertEquals(mapOf(nodes[0] to 342, nodes[1] to 341, nodes[2] to 341), shardsPerNode())
@@ -332,7 +349,7 @@ class ClusterAdminTest : AbstractPostgreSQLTest() {
     fun testRebalanceEvensTheClusterOut() {
         // Every shard on one node
         val dataSources = seededCluster()
-        giveEveryShardTo(ClusterHelpers.readOrCreateNodes(dataSources).keys.first().id, dataSources)
+        giveEveryShardTo(readNodes(dataSources).keys.first().id, dataSources)
 
         ClusterAdmin(nodesById(dataSources)).rebalanceCluster(shardsPerRound = 400)
 
@@ -343,7 +360,7 @@ class ClusterAdminTest : AbstractPostgreSQLTest() {
     @Test
     fun testDrainNodesLeavesItOwningNothing() {
         val dataSources = seededCluster()
-        val drainedNode = ClusterHelpers.readOrCreateNodes(dataSources).keys.first().id
+        val drainedNode = readNodes(dataSources).keys.first().id
 
         ClusterAdmin(nodesById(dataSources)).drainNodes(setOf(drainedNode), shardsPerRound = 200)
 
@@ -356,7 +373,7 @@ class ClusterAdminTest : AbstractPostgreSQLTest() {
     @Test
     fun testDrainNodesEmptiesSeveralNodesAtOnce() {
         val dataSources = seededCluster()
-        val (stayingNode, drainedNodes) = ClusterHelpers.readOrCreateNodes(dataSources).keys.map { it.id }
+        val (stayingNode, drainedNodes) = readNodes(dataSources).keys.map { it.id }
             .let { it.first() to it.drop(1).toSet() }
 
         ClusterAdmin(nodesById(dataSources)).drainNodes(drainedNodes, shardsPerRound = 200)
@@ -387,16 +404,12 @@ class ClusterAdminTest : AbstractPostgreSQLTest() {
         ShardSchema.readShards(dataSource).values.groupingBy { it.producerNode }.eachCount()
 
     /**
-     * A three-node cluster – three schemas of one database – with its shard table filled
+     * A three-node cluster – three schemas of one database – set up the way init-cluster does it
      */
     private fun seededCluster(): List<DataSource> {
         val dataSources = listOf(dataSource, dataSourceFirstSchema, dataSourceSecondSchema)
-        seedShardTable(dataSources)
+        initCluster(dataSources)
         return dataSources
-    }
-
-    private fun seedShardTable(dataSources: List<DataSource>) {
-        ClusterAdmin(nodesById(dataSources)).initShards()
     }
 
     private fun assertEveryOperationRefuses(
@@ -404,7 +417,7 @@ class ClusterAdminTest : AbstractPostgreSQLTest() {
         nodesWithoutTable: Set<NodeId>,
         shardsWithoutRow: Set<ShardId>
     ) {
-        val node = ClusterHelpers.readOrCreateNodes(dataSources).keys.first().id
+        val node = readNodes(dataSources).keys.first().id
         // The transactions of these nodes are read only, so an operation that writes before it refuses fails otherwise
         val admin = ClusterAdmin(nodesById(dataSources).mapValues { (_, node) -> ReadOnlyDataSource(node) })
 

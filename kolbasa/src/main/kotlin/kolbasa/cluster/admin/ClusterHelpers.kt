@@ -43,41 +43,80 @@ internal class NodeTables(
 internal object ClusterHelpers {
 
     /**
-     * Reads every node of [dataSources] the way a [Cluster][kolbasa.cluster.Cluster] does: a node without `q__node` gets
-     * one, with a random id and the bucket of its place in the list. Throws if two nodes have the same id
+     * Reads every node of [dataSources] the way a [Cluster][kolbasa.cluster.Cluster] does. Changes nothing
+     *
+     * Unlike [readNodes], it doesn't know which id a node should have, so an error names a node by its place in the
+     * list.
+     *
+     * @throws IllegalStateException if a node has no id: no `q__node` table, or a table without its row. Or if two
+     * nodes have the same id
      */
-    fun readOrCreateNodes(dataSources: List<DataSource>): SortedMap<Node, DataSource> {
-        val allNodes = dataSources.mapIndexed { index, dataSource ->
-            IdSchema.createAndInitIdTable(dataSource, identifierBucket = Node.MIN_BUCKET + index)
-            val node = requireNotNull(IdSchema.readNodeInfo(dataSource)) {
-                "Node info is not found, dataSource: $dataSource"
+    fun readClusterNodes(dataSources: List<DataSource>): SortedMap<Node, DataSource> {
+        val result = sortedMapOf<Node, DataSource>()
+        val namesById = sortedMapOf<NodeId, MutableList<String>>()
+        val withoutId = mutableListOf<String>()
+        var withoutTable = 0
+
+        for ((index, dataSource) in dataSources.withIndex()) {
+            val name = nodeName(index, dataSources)
+
+            if (!IdSchema.nodeTableExists(dataSource)) {
+                withoutId += "$name: there is no ${IdSchema.NODE_TABLE_NAME} table"
+                withoutTable++
+                continue
             }
-            node to dataSource
+
+            val node = IdSchema.findNodeInfo(dataSource)
+            if (node == null) {
+                withoutId += "$name: ${IdSchema.NODE_TABLE_NAME} has no active row. Check the cluster"
+                continue
+            }
+
+            // Two nodes with the same id are one key here, so the check below must come before the return
+            result[node] = dataSource
+            namesById.getOrPut(node.id) { mutableListOf() } += name
         }
 
-        // check uniqueness of nodeId
-        checkNonUniqueNodeIds(allNodes.map { it.first.id })
+        if (withoutId.isNotEmpty()) {
+            val message = StringBuilder("Nodes without an id:")
+            for (line in withoutId) {
+                message.append("\n  ").append(line)
+            }
+            if (withoutTable > 0) {
+                message.append("\n").append(INITIALIZE_CLUSTER_HINT)
+            }
+            throw IllegalStateException(message.toString())
+        }
 
-        return allNodes.associateTo(sortedMapOf()) { it }
+        throwIfSameIds(namesById)
+
+        return result
     }
 
-    private fun checkNonUniqueNodeIds(nodeIds: List<NodeId>) {
-        // Check nodeId uniqueness, maybe later I will add some kind of auto-fixing, but not now
-        val nonUniqueNodeIds = nodeIds
-            .groupBy { it }
-            .filterValues { it.size > 1 }
-            .keys
-
-        check(nonUniqueNodeIds.isEmpty()) {
-            "NodeId isn't unique, duplicated nodeIds: $nonUniqueNodeIds"
+    /**
+     * Throws if two nodes have the same id. [namesById] has the names of the nodes that have each id, see [nodeName]
+     */
+    fun throwIfSameIds(namesById: Map<NodeId, List<String>>) {
+        val sameIds = namesById.filterValues { names -> names.size > 1 }
+        if (sameIds.isNotEmpty()) {
+            val message = StringBuilder("Nodes have the same id:")
+            for ((nodeId, names) in sameIds) {
+                message.append("\n  ").append(nodeId.id).append(": ").append(names.joinToString(separator = ", "))
+            }
+            message.append("\nTwo data sources point at one database, or a database was copied. Check the cluster")
+            throw IllegalStateException(message.toString())
         }
     }
 
     /**
+     * The name of a node that has no id yet, or whose id is not known: its place in [dataSources], and the data source
+     */
+    fun nodeName(index: Int, dataSources: List<DataSource>): String {
+        return "node ${index + 1} of ${dataSources.size} (${dataSources[index]})"
+    }
+
+    /**
      * Reads every node of [nodes] and checks that it is the node it is listed as. Changes nothing
-     *
-     * A node without an id is not given one. That is what sets it apart from [readOrCreateNodes], which a
-     * [Cluster][kolbasa.cluster.Cluster] uses.
      *
      * @throws ClusterOperationException.NodeIdMismatchException if a node has another id, or a `q__node` table
      * without its row
@@ -145,11 +184,11 @@ internal object ClusterHelpers {
     }
 
     /**
-     * Reads the shard map from every node and changes nothing, see [ShardCopies.readOnly]
+     * Reads the shard map from every node and changes nothing, see [ShardCopies.read]
      */
     fun readShards(nodes: SortedMap<Node, DataSource>): ShardMap {
         return reportFailure {
-            ShardCopies.readOnly(nodes)
+            ShardCopies.read(nodes)
         }
     }
 
@@ -344,26 +383,59 @@ internal object ClusterHelpers {
      * the connection said
      */
     fun checkReachable(nodes: Map<NodeId, DataSource>) {
-        val errors = mutableMapOf<NodeId, Exception>()
-        for ((nodeId, dataSource) in nodes) {
-            try {
-                // Any fast query will do: the point is to open a connection
-                dataSource.readString("select 1")
-            } catch (e: Exception) {
-                errors[nodeId] = e
-            }
-        }
-
+        val errors = connectionErrors(nodes)
         if (errors.isEmpty()) {
             return
         }
 
         val unreachable = errors.keys.sorted()
+        val errorsByName = linkedMapOf<String, Exception>()
+        for (nodeId in unreachable) {
+            errorsByName[nodeId.id] = errors.getValue(nodeId)
+        }
+
+        throw ClusterOperationException.NodesUnreachableException(unreachable, unreachableMessage(errorsByName, nodes.size))
+    }
+
+    /**
+     * Checks that every node of [dataSources] can be reached, the same way as for nodes with ids. Changes nothing
+     *
+     * @throws ClusterOperationException.NodesUnreachableException naming every node that can't be reached by its place
+     * in the list, see [nodeName]. Its `nodes` is empty: the ids are not known
+     */
+    fun checkReachable(dataSources: List<DataSource>) {
+        val nodes = linkedMapOf<String, DataSource>()
+        for ((index, dataSource) in dataSources.withIndex()) {
+            nodes[nodeName(index, dataSources)] = dataSource
+        }
+
+        val errors = connectionErrors(nodes)
+        if (errors.isEmpty()) {
+            return
+        }
+
+        throw ClusterOperationException.NodesUnreachableException(emptyList(), unreachableMessage(errors, nodes.size))
+    }
+
+    // The nodes that can't be reached, with what the connection said
+    private fun <K> connectionErrors(nodes: Map<K, DataSource>): Map<K, Exception> {
+        val errors = mutableMapOf<K, Exception>()
+        for ((key, dataSource) in nodes) {
+            try {
+                // Any fast query will do: the point is to open a connection
+                dataSource.readString("select 1")
+            } catch (e: Exception) {
+                errors[key] = e
+            }
+        }
+        return errors
+    }
+
+    private fun unreachableMessage(errorsByName: Map<String, Exception>, nodeCount: Int): String {
         val message = buildString {
-            appendLine("Can't connect to ${unreachable.size} of ${nodes.size} cluster nodes:")
-            for (nodeId in unreachable) {
-                val error = errors.getValue(nodeId)
-                appendLine("  ${nodeId.id}: ${error.message ?: error}")
+            appendLine("Can't connect to ${errorsByName.size} of $nodeCount cluster nodes:")
+            for ((name, error) in errorsByName) {
+                appendLine("  $name: ${error.message ?: error}")
                 // A pool reports a timeout of its own and keeps the real reason as the cause, so without this an
                 // operator reads "request timed out" instead of "connection refused"
                 error.causeMessages().forEach { cause ->
@@ -371,8 +443,7 @@ internal object ClusterHelpers {
                 }
             }
         }
-
-        throw ClusterOperationException.NodesUnreachableException(unreachable, message.trimEnd())
+        return message.trimEnd()
     }
 
     /**
@@ -389,6 +460,13 @@ internal object ClusterHelpers {
 
         return messages.toList() - listOfNotNull(message)
     }
+
+    /**
+     * What to do with a cluster that is not set up yet, for the errors of [Cluster][kolbasa.cluster.Cluster]
+     */
+    const val INITIALIZE_CLUSTER_HINT = "Initialize the cluster first, with ClusterAdmin.initCluster(): see " +
+        "\"Enabling cluster mode in code\" in " +
+        "https://github.com/vgv/kolbasa/blob/main/docs/Cluster%20architecture.md#enabling-cluster-mode-in-code"
 
     /**
      * A cause chain is usually two or three deep; a longer one is noise in an error message

@@ -91,7 +91,7 @@ class SyncShardsTest : AbstractPostgreSQLTest() {
         // The copies are the same now, and the shards without a row are left for init-shards
         assertTrue(result.output.contains("Shard map: 12 shard(s) have no row on any node\n"), result.output)
         assertTrue(result.output.contains("No row on any node: 0,1,2,3,4,5,6,7,8,9,10,11"), result.output)
-        assertTrue(result.output.contains("use 'init-shards'"), result.output)
+        assertTrue(result.output.contains("Give them one with 'init-shards'"), result.output)
     }
 
     @Test

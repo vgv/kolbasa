@@ -1,5 +1,6 @@
 package kolbasa.cluster
 
+import kolbasa.cluster.admin.initCluster
 import kolbasa.cluster.schema.ShardSchema
 import kolbasa.producer.ShardId
 import kolbasa.queue.PredefinedDataTypes
@@ -54,16 +55,18 @@ class ClusterTopologyUpdaterTest : AbstractPostgreSQLTest() {
 
     @Test
     fun testStart_UpdatesAtOnce() {
+        initCluster(dataSources())
         val cluster = Cluster(dataSources(), emptyList())
         val updater = ClusterTopologyUpdater(cluster, options())
 
         updater.start()
 
-        assertTrue(cluster.isInitialized())
+        assertTrue(cluster.hasTopology())
     }
 
     @Test
     fun testStart_PicksUpChangeLater() {
+        initCluster(dataSources())
         val dataSources = dataSources()
         val cluster = Cluster(dataSources, emptyList())
         ClusterTopologyUpdater(cluster, options()).start()
@@ -76,6 +79,7 @@ class ClusterTopologyUpdaterTest : AbstractPostgreSQLTest() {
 
     @Test
     fun testStart_SurvivesFailedUpdate() {
+        initCluster(dataSources())
         val failingNode = FailingDataSource(dataSourceSecondSchema)
         val dataSources = listOf(dataSource, dataSourceFirstSchema, failingNode)
         val cluster = Cluster(dataSources, emptyList())
@@ -93,6 +97,7 @@ class ClusterTopologyUpdaterTest : AbstractPostgreSQLTest() {
 
     @Test
     fun testStart_FailedUpdateGoesToHandler() {
+        initCluster(dataSources())
         val failingNode = FailingDataSource(dataSourceSecondSchema)
         val errors = CopyOnWriteArrayList<TopologyUpdateError>()
         val cluster = Cluster(listOf(dataSource, dataSourceFirstSchema, failingNode), emptyList())
@@ -112,14 +117,15 @@ class ClusterTopologyUpdaterTest : AbstractPostgreSQLTest() {
         val queue = Queue.of("test", PredefinedDataTypes.Int)
         breakQueueTable(dataSourceSecondSchema)
         val errors = CopyOnWriteArrayList<TopologyUpdateError>()
+        initCluster(listOf(dataSourceFirstSchema, dataSourceSecondSchema))
         val cluster = Cluster(listOf(dataSourceFirstSchema, dataSourceSecondSchema), listOf(queue))
 
         // A long interval: only the first update runs. It doesn't throw, the topology is in use, and the failure goes
         // to the handler
         ClusterTopologyUpdater(cluster, options(interval = Duration.ofMinutes(1)) { errors += it }).start()
 
-        assertTrue(cluster.isInitialized())
-        val second = requireNotNull(IdSchema.readNodeInfo(dataSourceSecondSchema)).id
+        assertTrue(cluster.hasTopology())
+        val second = requireNotNull(IdSchema.findNodeInfo(dataSourceSecondSchema)).id
         val error = errors.single() as TopologyUpdateError.SchemaFailed
         assertEquals(setOf(second), error.result.failedNodes.keys)
 
@@ -132,6 +138,7 @@ class ClusterTopologyUpdaterTest : AbstractPostgreSQLTest() {
         val queue = Queue.of("test", PredefinedDataTypes.Int)
         breakQueueTable(dataSourceSecondSchema)
         val errors = CopyOnWriteArrayList<TopologyUpdateError>()
+        initCluster(listOf(dataSourceFirstSchema, dataSourceSecondSchema))
         val cluster = Cluster(listOf(dataSourceFirstSchema, dataSourceSecondSchema), listOf(queue))
         ClusterTopologyUpdater(cluster, options { errors += it }).start()
 
@@ -146,6 +153,7 @@ class ClusterTopologyUpdaterTest : AbstractPostgreSQLTest() {
 
     @Test
     fun testStart_Twice() {
+        initCluster(dataSources())
         // A long interval: no scheduled update runs, and schedules again, while the test checks the count
         val updater = ClusterTopologyUpdater(Cluster(dataSources(), emptyList()), options(interval = Duration.ofMinutes(1)))
         updater.start()
@@ -157,6 +165,7 @@ class ClusterTopologyUpdaterTest : AbstractPostgreSQLTest() {
 
     @Test
     fun testStart_AgainAfterFailedFirstUpdate() {
+        initCluster(dataSources())
         val failingNode = FailingDataSource(dataSourceSecondSchema)
         val cluster = Cluster(listOf(dataSource, dataSourceFirstSchema, failingNode), emptyList())
         val updater = ClusterTopologyUpdater(cluster, options())
@@ -169,11 +178,12 @@ class ClusterTopologyUpdaterTest : AbstractPostgreSQLTest() {
         // Now it is, and the same call works
         failingNode.failing = false
         assertDoesNotThrow { updater.start() }
-        assertTrue(cluster.isInitialized())
+        assertTrue(cluster.hasTopology())
     }
 
     @Test
     fun testStart_AfterClose() {
+        initCluster(dataSources())
         val updater = ClusterTopologyUpdater(Cluster(dataSources(), emptyList()), options())
         updater.close()
 
@@ -182,6 +192,7 @@ class ClusterTopologyUpdaterTest : AbstractPostgreSQLTest() {
 
     @Test
     fun testStart_AfterUpdateTopology() {
+        initCluster(dataSources())
         val dataSources = dataSources()
         val cluster = Cluster(dataSources, emptyList())
         cluster.updateTopology()
@@ -195,6 +206,7 @@ class ClusterTopologyUpdaterTest : AbstractPostgreSQLTest() {
 
     @Test
     fun testClose_StopsUpdates() {
+        initCluster(dataSources())
         val node = FailingDataSource(dataSourceSecondSchema)
         val updater = ClusterTopologyUpdater(Cluster(listOf(dataSource, dataSourceFirstSchema, node), emptyList()), options())
         updater.start()
@@ -210,6 +222,7 @@ class ClusterTopologyUpdaterTest : AbstractPostgreSQLTest() {
 
     @Test
     fun testClose_ClusterKeepsWorking() {
+        initCluster(dataSources())
         val cluster = Cluster(dataSources(), emptyList())
         val updater = ClusterTopologyUpdater(cluster, options())
         updater.start()
@@ -218,13 +231,14 @@ class ClusterTopologyUpdaterTest : AbstractPostgreSQLTest() {
         updater.close()
 
         // The roles keep the last topology, and the cluster can still be updated by hand
-        assertTrue(cluster.isInitialized())
+        assertTrue(cluster.hasTopology())
         assertSame(lastTopology, cluster.getTopology())
         assertDoesNotThrow { cluster.updateTopology() }
     }
 
     @Test
     fun testClose_Twice() {
+        initCluster(dataSources())
         val updater = ClusterTopologyUpdater(Cluster(dataSources(), emptyList()), options())
         updater.start()
         updater.close()
@@ -234,6 +248,7 @@ class ClusterTopologyUpdaterTest : AbstractPostgreSQLTest() {
 
     @Test
     fun testClose_WaitsForRunningUpdate() {
+        initCluster(dataSources())
         val hangingNode = HangingDataSource(dataSourceSecondSchema)
         val cluster = Cluster(listOf(dataSource, dataSourceFirstSchema, hangingNode), emptyList())
         val updater = ClusterTopologyUpdater(cluster, options { })

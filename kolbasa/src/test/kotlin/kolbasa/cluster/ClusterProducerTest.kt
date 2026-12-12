@@ -1,5 +1,6 @@
 package kolbasa.cluster
 
+import kolbasa.cluster.admin.initCluster
 import kolbasa.test.AbstractPostgreSQLTest
 import kolbasa.cluster.schema.ShardSchema
 import kolbasa.consumer.Message
@@ -34,6 +35,7 @@ class ClusterProducerTest : AbstractPostgreSQLTest() {
 
     @BeforeEach
     fun before() {
+        initCluster(dataSources)
         dataSources.forEach { dataSource ->
             SchemaHelpers.createOrUpdateQueues(dataSource, queue)
         }
@@ -74,7 +76,7 @@ class ClusterProducerTest : AbstractPostgreSQLTest() {
     @Test
     fun testMessagesDistribution_SendOneMessageIfProducerNodeFailed() {
         // change producer node to 'unknown' for this dataSource
-        val node = requireNotNull(IdSchema.readNodeInfo(dataSource))
+        val node = requireNotNull(IdSchema.findNodeInfo(dataSource))
         val stringId: String = node.id.id
         findDataSourceWithInitializedShard(dataSources).useStatement { statement: Statement ->
             val sql = """
