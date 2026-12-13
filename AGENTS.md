@@ -110,6 +110,12 @@ published — plus `gradle/build-logic`, an included build holding the shared bu
   ships as the `butcherJar` fat jar and a container image. Anything that talks to the database belongs in
   the library, not here.
 - `docs/` — architecture and operator documentation (see below).
+- `site/` — the website: the landing page `index.html`, `butcher.html` for the CLI and `changelog.html`, each one
+  self-contained, with no build step. `.github/workflows/pages.yml` publishes them to GitHub Pages on a change to
+  `site/` or `CHANGELOG.md` and after every release. It puts the latest release version into the install snippet (the
+  `const V = '…';` line), so don't bump that version by hand, and rewrites the releases array in `changelog.html` (between
+  `REL:BEGIN` and `REL:END`) from `CHANGELOG.md` with `.github/scripts/changelog-to-site.py`, so don't edit that array
+  either. Code samples on the pages are copies of the public API: when an API a page shows changes, change the page too.
 
 ## Gotchas
 
@@ -177,6 +183,6 @@ covers:
 
 The [README](README.md) has a feature overview and walkthroughs of the examples.
 
-[CHANGELOG.md](CHANGELOG.md) lists what changed in each release, from 0.222.0. An entry is written only after the
+[CHANGELOG.md](CHANGELOG.md) lists what changed in each release, from 0.220.0. An entry is written only after the
 release, from its tag, by the `changelog` skill (`.claude/skills/changelog/SKILL.md`). Don't touch CHANGELOG.md while
 working on a feature: its version isn't known until the merge.

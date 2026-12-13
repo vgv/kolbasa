@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+"""
+Puts the releases from CHANGELOG.md into site/changelog.html.
+
+The page keeps its releases in a JavaScript array between the `REL:BEGIN` and `REL:END` markers; this script rewrites
+that array from CHANGELOG.md, so the page never needs editing by hand. The Pages workflow runs it before every deploy.
+
+Usage: changelog-to-site.py [CHANGELOG.md] [site/changelog.html]
+"""
+
+import json
+import re
+import sys
+
+REPO = 'https://github.com/vgv/kolbasa'
+
+KINDS = {
+    'Breaking changes': 'b',
+    'Schema': 's',
+    'Added': 'a',
+    'Changed': 'c',
+    'Fixed': 'f',
+}
+
+RELEASE = re.compile(r'^## \[(\d+\.\d+\.\d+)\]\(([^)]*)\) - \d{4}-\d{2}-\d{2}$')
+COMPARE = re.compile(r'/compare/v(\d+\.\d+\.\d+)\.\.\.v')
+SECTION = re.compile(r'^### (.+)$')
+# The pull request link that ends a summary: the page links to the diff instead, so it is cut off
+PR = re.compile(r'\s*\(\[#(\d+)\]\([^)]*\)\)')
+LINK = re.compile(r'\[([^\]]+)\]\((?:<([^>]+)>|([^)\s]+))\)')
+
+BEGIN = '/* REL:BEGIN */'
+END = '/* REL:END */'
+
+
+def fail(message):
+    sys.exit(f'changelog-to-site: {message}')
+
+
+def links(text):
+    """
+    Makes every link absolute: a path in the repository becomes its page on GitHub.
+    """
+
+    def absolute(m):
+        target = m.group(2) or m.group(3)
+        if not re.match(r'https?://', target):
+            target = f'{REPO}/blob/main/{target}'
+        return f'[{m.group(1)}]({target.replace(" ", "%20")})'
+
+    # Code blocks are left as they are
+    parts = re.split(r'(```[\s\S]*?\n```)', text)
+    return ''.join(part if part.startswith('```') else LINK.sub(absolute, part) for part in parts)
+
+
+def bullets(lines):
+    """
+    Joins a Markdown list, whose items may wrap onto indented lines, into one string per item. A fenced code block inside
+    an item keeps its lines: it stays in the string as a fence, with newlines around it, for the page to render.
+    """
+    items = []
+    fence = None
+    for line in lines:
+        if fence is not None:
+            if not line.startswith('  ') and line.strip():
+                fail(f'unclosed code block in a list: {line!r}')
+            code = line[2:]
+            items[-1] += '\n' + code
+            if code.strip() == fence:
+                fence = None
+        elif line.startswith('- '):
+            items.append(line[2:].strip())
+        elif line.startswith('  ') and items:
+            text = line.strip()
+            if text.startswith('```'):
+                fence = '```'
+                items[-1] += '\n' + text
+            elif items[-1].endswith('```'):
+                items[-1] += '\n' + text
+            else:
+                items[-1] += ' ' + text
+        elif line.strip():
+            fail(f'unexpected line in a list: {line!r}')
+    if fence is not None:
+        fail('unclosed code block at the end of a list')
+    return items
+
+
+def parse(text):
+    releases = []
+    for block in re.split(r'^(?=## )', text, flags=re.M)[1:]:
+        lines = block.rstrip('\n').split('\n')
+        m = RELEASE.match(lines[0])
+        if not m:
+            fail(f'unexpected release heading: {lines[0]!r}')
+        version, link = m.groups()
+        previous = COMPARE.search(link)
+
+        # Everything before the first `###` is the summary: one paragraph, or `Highlights (#PR):` and a list
+        body = lines[1:]
+        first = next((i for i, line in enumerate(body) if SECTION.match(line)), len(body))
+        intro = [line for line in body[:first] if line.strip()]
+        intro_text = ' '.join(line.strip() for line in intro)
+        if intro and intro[0].startswith('Highlights'):
+            highlights = bullets(intro[1:])
+            if not highlights:
+                fail(f'{version}: Highlights without a list')
+            headline = '. '.join(h.rstrip('.') for h in highlights) + '.'
+        else:
+            headline = PR.sub('', intro_text).strip()
+
+        items = []
+        kind = None
+        section = []
+        for line in body[first:] + ['### END']:
+            s = SECTION.match(line)
+            if s:
+                if kind:
+                    items += [[kind, links(item)] for item in bullets(section)]
+                if s.group(1) == 'END':
+                    break
+                if s.group(1) not in KINDS:
+                    fail(f'{version}: unknown section {s.group(1)!r}')
+                kind = KINDS[s.group(1)]
+                section = []
+            else:
+                section.append(line)
+
+        releases.append({
+            'v': version, 'h': links(headline), 'i': items,
+            'previous': previous.group(1) if previous else None
+        })
+
+    if not releases:
+        fail('no releases found')
+    return releases
+
+
+def js(value):
+    """
+    A JavaScript literal that is safe inside a <script> element.
+    """
+    return json.dumps(value, ensure_ascii=False).replace('</', '<\\/')
+
+
+def render(releases):
+    out = ['const REL = [']
+    for n, r in enumerate(releases):
+        head = ', '.join(f'{k}:{js(r[k])}' for k in ('v', 'h'))
+        tail = ',' if n < len(releases) - 1 else ''
+        if not r['i']:
+            out.append(f' {{{head}, i:[]}}{tail}')
+            continue
+        out.append(f' {{{head}, i:[')
+        out += [f'  {js(item)}' + (',' if k < len(r['i']) - 1 else '') for k, item in enumerate(r['i'])]
+        out.append(f' ]}}{tail}')
+    out.append('];')
+    # The version before the oldest entry: the upgrade picker offers it as "… or older"
+    older = releases[-1]['previous']
+    if not older:
+        fail(f'{releases[-1]["v"]}: no compare link to the previous version')
+    out.append(f'const OLDER = {js(older)};')
+    return '\n'.join(out)
+
+
+def main():
+    changelog = sys.argv[1] if len(sys.argv) > 1 else 'CHANGELOG.md'
+    page = sys.argv[2] if len(sys.argv) > 2 else 'site/changelog.html'
+
+    with open(changelog, encoding='utf-8') as f:
+        releases = parse(f.read())
+    with open(page, encoding='utf-8') as f:
+        html = f.read()
+
+    start, end = html.find(BEGIN), html.find(END)
+    if start < 0 or end < start:
+        fail(f'{page}: no {BEGIN} ... {END} markers')
+    html = html[:start + len(BEGIN)] + '\n' + render(releases) + '\n' + html[end:]
+
+    with open(page, 'w', encoding='utf-8') as f:
+        f.write(html)
+    print(f'changelog-to-site: {len(releases)} releases, latest {releases[0]["v"]}')
+
+
+if __name__ == '__main__':
+    main()

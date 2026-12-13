@@ -1,0 +1,84 @@
+name: Landing page
+
+# Publishes site/ to GitHub Pages. Runs when the site or CHANGELOG.md changes, and after every release, so the version in
+# the install snippet and the releases on the changelog page follow the latest release without anyone editing the site.
+#
+# A release is "On push to main": it builds, publishes and pushes the release tag. That tag can't start this workflow, as
+# GitHub starts no workflow for a push made with GITHUB_TOKEN, so this one waits for the release workflow to finish
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - site/**
+      - CHANGELOG.md
+      - .github/scripts/changelog-to-site.py
+      - .github/workflows/pages.yml
+  workflow_run:
+    workflows:
+      - On push to main
+    types:
+      - completed
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    # After a release only if it succeeded: a failed one pushed no tag
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Put the latest release version into the page
+        run: |
+          version=$(git tag --list 'v*' --sort=-v:refname | head -n 1 | sed 's/^v//')
+          # A fork has no release tags: the page keeps the version it was committed with
+          if [ -z "$version" ]; then
+            echo "::warning::No release tags, the install snippet keeps its version"
+            exit 0
+          fi
+          sed -i "s/^const V = '[^']*';/const V = '${version}';/" site/index.html
+          grep -q "^const V = '${version}';" site/index.html
+
+      - name: Put the releases from CHANGELOG.md into the changelog page
+        run: python3 .github/scripts/changelog-to-site.py CHANGELOG.md site/changelog.html
+
+      - name: Setup Pages
+        id: pages
+        uses: actions/configure-pages@v6
+
+      # Link previews need an absolute og:image, and the address of the site differs between the repository and a fork
+      - name: Make the preview image address absolute
+        env:
+          BASE_URL: ${{ steps.pages.outputs.base_url }}
+        run: |
+          test -n "$BASE_URL"
+          sed -i "s|<meta property=\"og:image\" content=\"og.png\">|<meta property=\"og:image\" content=\"${BASE_URL}/og.png\">|" site/index.html
+          grep -q "<meta property=\"og:image\" content=\"${BASE_URL}/og.png\">" site/index.html
+
+      - name: Upload the page
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v5
