@@ -14,9 +14,9 @@ Before the upload, the workflow:
 
 1. puts the latest release version into the install snippet of `index.html`, the `const V = '…';` line;
 2. rewrites the releases of `changelog.html`, between `REL:BEGIN` and `REL:END`, from `CHANGELOG.md`
-   (`.github/scripts/changelog-to-site.py`);
-3. makes the `og:image` address of `index.html` absolute;
-4. builds `docs/` from `docs/*.md` and checks every link of the site (`.github/scripts/docs-to-site.py`).
+   (`.github/scripts/changelog-to-site.ts`);
+3. makes the `og:url` and `og:image` addresses of `index.html`, `butcher.html` and `changelog.html` absolute;
+4. builds `docs/` from `docs/*.md` and checks every link of the site (`.github/scripts/docs-to-site.ts`).
 
 So don't edit the version or the releases array by hand: the next deploy overwrites them.
 
@@ -56,31 +56,47 @@ drawn from its block, a code block), so a broken doc never keeps the rest of the
 What the site does with the rest:
 
 - A `## Table of Contents` section is left out: every page has its contents on the right.
-- A code block shows its language and a Copy button. A ` ```kotlin ` block followed right away by a ` ```java ` one
+- A code block shows its language and a Copy button, and its code is colored with [Shiki](https://shiki.style), the
+  grammars of VS Code, in the site's palette. A ` ```kotlin ` block followed right away by a ` ```java ` one
   becomes one block with a Kotlin and a Java tab.
 - A code block without a language that draws with box-drawing characters (`─ │ ┌ ┐ └ ┘ ├ ┤ ┬ ┴ ┼`, arrows `▶ ▼ ▲ ◀`,
   or `>` and `<` at the end of a line) becomes an SVG diagram in the site's colors. In it a state name gets a label,
   an arrow into `RETRY` or `DEAD` turns red and one into `COMPLETED` green, and a box gets a fill. Mermaid and other
   diagram languages aren't supported: they fail the build.
+- A table stays a table on any screen and scrolls within itself when it is too wide. One with 4 or more columns, or
+  with a cell longer than 60 characters, becomes cards on a phone: a row a card, every value under its column's name.
+  A cell of nothing but inline code shows it as plain monospace text.
 - `SCHEDULED`, `READY`, `IN_FLIGHT`, `RETRY`, `DEAD` and `COMPLETED` written as inline code, or alone in a table cell,
   become colored state labels.
 
 ### Diagrams drawn by hand
 
 A few of the most important diagrams are drawn for the site by hand, in `.github/scripts/diagrams/`, by
-`.github/scripts/draw-diagrams.py`. The doc keeps its box-drawing block, which GitHub shows, and
+`.github/scripts/draw-diagrams.ts`. The doc keeps its box-drawing block, which GitHub shows, and
 [diagrams.yml](../.github/scripts/diagrams/diagrams.yml) says which block each picture replaces on the site. A block is
 named there by a hash of its text, so a change to the block fails the build until its picture is redrawn and the hash
 updated; the error message lists the doc's blocks with their new hashes.
 
 ## Building the site locally
 
+The build scripts are TypeScript, run by [Bun](https://bun.sh); `.github/scripts/package.json` names the version the
+workflow uses. Once, install their packages:
+
 ```sh
-python3 -m venv .venv
-.venv/bin/pip install -r .github/scripts/requirements.txt
-.venv/bin/python .github/scripts/changelog-to-site.py
-.venv/bin/python .github/scripts/docs-to-site.py
+cd .github/scripts
+bun install
 ```
 
-Then open `site/index.html` or `site/docs/architecture.html` in a browser. To change how a docs page looks, edit
-`.github/scripts/docs-page.html`.
+Then, from the same directory:
+
+```sh
+bun run build                     # the changelog page, then the docs pages and the check of every link
+bun run docs -- --lenient         # the docs pages only, the way a deploy builds them: problems are warnings
+bun run typecheck                 # after a change to a script
+bun run serve                     # serves site/; open http://localhost:8000/
+```
+
+With [mise](https://mise.jdx.dev), `mise exec bun@1.4.5 -- bun run build` runs the same without installing Bun.
+
+To change how a docs page looks, edit `.github/scripts/docs-page.html`; the pages of `site/` itself need no build.
+After a change to a hand-drawn diagram, `bun run diagrams` draws them again.

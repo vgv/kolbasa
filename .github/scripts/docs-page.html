@@ -91,10 +91,18 @@ figcaption{font-size:14px;color:var(--mute);margin-top:10px}
 .al.bad{fill:var(--bad)}.al.ok{fill:var(--ok)}
 .hd{fill:var(--mute)}.hd.bad{fill:var(--bad)}.hd.ok{fill:var(--ok)}
 
-table{width:100%;border-collapse:collapse;margin-top:20px;font-size:16px}
-th{text-align:left;font-weight:500;color:var(--mute);font-size:14px;padding:10px 14px 8px 0;border-bottom:1px solid var(--line)}
-td{padding:12px 14px 12px 0;border-bottom:1px solid var(--line);vertical-align:top}
-td:first-child{white-space:nowrap}
+/* Tables: a table on every width, scrolling within its wrap; only one marked .cards turns into cards on a phone */
+.table-wrap{overflow-x:auto;margin-top:20px}
+table{width:100%;table-layout:auto;border-collapse:collapse;font-size:16px}
+th{text-align:left;font-weight:400;color:var(--mute);font-size:14px;padding:10px 16px 8px 0;border-bottom:1px solid var(--line);vertical-align:bottom}
+td{padding:10px 16px 10px 0;border-bottom:1px solid var(--line);vertical-align:top}
+th:last-child,td:last-child{padding-right:0}
+td:last-child:not(.code):not(.nw){min-width:12em}
+td.nw{white-space:nowrap}
+th.num,td.num{text-align:right}
+article td code{font-size:.8em;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+/* A cell of nothing but code: monospace text, without the plate code has in a sentence */
+article td.code code{background:none;box-shadow:none;padding:0;border-radius:0;font-size:.86em}
 td .no{color:var(--mute)}
 .yes{color:var(--ok);font-weight:600}
 
@@ -123,7 +131,14 @@ footer a{text-decoration:none}footer a:hover{color:var(--ink)}footer .end{flex-b
 .side details{margin-bottom:8px;border:1px solid var(--line);border-radius:10px;padding:10px 14px}
 .side details summary{cursor:pointer;font-weight:600}
 .side details ul{display:block;margin:8px 0 0}
-@media(max-width:600px){.links{display:none}table thead{display:none}table tr{display:grid;gap:6px;padding:14px 0;border-bottom:1px solid var(--line)}table td{border:0;padding:0}.pager{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.links{display:none}.pager{grid-template-columns:minmax(0,1fr)}
+  /* Cards: a row a card, every value under its column's name */
+  table.cards thead{display:none}
+  table.cards,table.cards tbody,table.cards tr,table.cards td{display:block}
+  table.cards tr{padding:12px 0;border-bottom:1px solid var(--line)}
+  table.cards td{border:0;padding:3px 0;min-width:0;white-space:normal;text-align:left}
+  table.cards td:empty{display:none}
+  table.cards td::before{content:attr(data-label);display:block;font:400 12px Onest,sans-serif;color:var(--mute);margin-bottom:1px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
 /* added for the generated pages: what Markdown can hold that the prototype doesn't show */
 article h3[id],article h4[id]{scroll-margin-top:84px}
@@ -137,8 +152,9 @@ article hr{border:0;border-top:1px solid var(--line);margin:40px 0 0}
 article img{max-width:100%;height:auto}
 article strong{font-weight:600}
 blockquote.callout{margin:24px 0 0}blockquote.callout p:first-child{margin-top:0}
-.tbl{overflow-x:auto;margin-top:20px}.tbl table{margin-top:0}
-article p code,article li code{overflow-wrap:anywhere}
+/* Inline code: a short token stays on one line; a long one breaks only where the build put a <wbr>, after _ / or . */
+article :not(pre)>code{white-space:nowrap}
+article :not(pre)>code.long{white-space:normal;overflow-wrap:break-word}
 .codehead .lang{margin-right:auto}
 .codehead .tab{background:none;border:0;font:500 14px Onest,sans-serif;color:var(--mute);padding:0 14px;min-height:34px;border-radius:7px;cursor:pointer}
 .codehead .tab[aria-selected=true]{background:var(--bg);color:var(--ink);box-shadow:0 0 0 1px var(--line),inset 0 -2px 0 var(--brand)}
@@ -177,7 +193,7 @@ pre{tab-size:4}pre[hidden]{display:none}
 </head>
 <body>
 
-<!-- Generated from docs/*.md by .github/scripts/docs-to-site.py: edit the .md file or this template, not the page -->
+<!-- Generated from docs/*.md by .github/scripts/docs-to-site.ts: edit the .md file or this template, not the page -->
 
 <nav><div class="wrap">
   <a class="logo" href="../index.html#top"><svg viewBox="0 0 128 128" aria-hidden="true"><circle cx="64" cy="64" r="57" fill="none" stroke="currentColor" stroke-width="9"/><path d="M78.90 35.68A32 32 0 1 1 49.10 35.68" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><circle cx="94.43" cy="54.11" r="10.5" fill="currentColor"/><circle cx="82.81" cy="89.89" r="10.5" fill="currentColor"/><circle cx="45.19" cy="89.89" r="10.5" fill="currentColor"/><circle cx="33.57" cy="54.11" r="10.5" fill="currentColor"/><circle cx="64.00" cy="32.00" r="10.5" fill="#f0642a"/></svg><span>kolbasa <small>/ docs</small></span></a>

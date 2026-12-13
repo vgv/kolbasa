@@ -2,7 +2,7 @@
 #
 # A doc keeps its box-drawing block, which GitHub shows; the site shows the picture in its place. "block" is the
 # start of the SHA-256 of the block's text: when the block changes, the build fails and lists the doc's blocks with
-# their hashes. Redraw the picture to match (draw-diagrams.py), then put the new hash here.
+# their hashes. Redraw the picture to match (draw-diagrams.ts), then put the new hash here.
 
 - doc: Architecture.md
   block: edac2e0d

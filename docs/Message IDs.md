@@ -14,11 +14,11 @@ cluster of one — so the same id layout is in force from day one. For the clust
 The `id` column is a 64-bit `bigint` with a deliberate internal structure:
 
 ```
- bit 63        bits 62..53                       bits 52..0
-┌──────┬───────────────────────────┬────────────────────────────────────────────┐
+ bit 63         bits 62..53                           bits 52..0
+┌──────┬────────────────────────────┬─────────────────────────────────────────────┐
 │ sign │      bucket (10 bits)      │               value (53 bits)               │
 │  = 0 │   node-of-origin: 0..1023  │        per-node monotonic counter           │
-└──────┴───────────────────────────┴────────────────────────────────────────────┘
+└──────┴────────────────────────────┴─────────────────────────────────────────────┘
    1 bit          10 bits                              53 bits
 ```
 
