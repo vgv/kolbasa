@@ -72,11 +72,13 @@ jobs:
         if: env.PUBLISH == 'true'
         uses: actions/configure-pages@v6
 
-      # Where the site lives: the Pages address when publishing, the repository's own site for a pull request
+      # Where the site lives, for its canonical links, link previews and sitemap. The repository variable SITE_URL says
+      # it when set (Settings → Secrets and variables → Actions → Variables), for a domain of the site's own; otherwise
+      # the Pages address, which is the custom domain too once Pages has one; for a pull request, the repository's site
       - name: Find the address of the site
         id: site
         env:
-          BASE_URL: ${{ steps.pages.outputs.base_url || 'https://vgv.github.io/kolbasa' }}
+          BASE_URL: ${{ vars.SITE_URL || steps.pages.outputs.base_url || 'https://vgv.github.io/kolbasa' }}
         run: echo "base_url=${BASE_URL%/}" >> "$GITHUB_OUTPUT"
 
       - name: Put the latest release version into the page
@@ -93,25 +95,16 @@ jobs:
       - name: Put the releases from CHANGELOG.md into the changelog page
         run: bun .github/scripts/changelog-to-site.ts CHANGELOG.md site/changelog.html
 
-      # Link previews need an absolute og:url and og:image, and the address of the site differs between the repository
-      # and a fork: the pages carry them relative, and this puts the address in front
-      - name: Make the link preview addresses absolute
-        env:
-          BASE_URL: ${{ steps.site.outputs.base_url }}
-        run: |
-          for page in index:og butcher:og-butcher changelog:og; do
-            image=${page#*:}
-            page=${page%%:*}
-            sed -i -E "s#<meta property=\"og:(url|image)\" content=\"([^\":]+)\">#<meta property=\"og:\1\" content=\"${BASE_URL}/\2\">#" "site/${page}.html"
-            grep -q "<meta property=\"og:url\" content=\"${BASE_URL}/${page}.html\">" "site/${page}.html"
-            grep -q "<meta property=\"og:image\" content=\"${BASE_URL}/${image}.png\">" "site/${page}.html"
-          done
-
-      # Last, as it checks the links of every page of the site, the ones above included. A pull request is built
+      # After the pages above, as it checks the links of every page of the site, theirs included. A pull request is built
       # strictly: a broken link or doc fails it, to be fixed before the merge. A deploy is built leniently: a problem
       # that reached main anyway is a warning on the run, and the rest of the site still goes out
       - name: Build the documentation pages from docs/ and check every link
         run: bun .github/scripts/docs-to-site.ts --base-url "${{ steps.site.outputs.base_url }}" ${{ env.PUBLISH == 'true' && '--lenient' || '' }}
+
+      # The pages of site/ carry their own address relative, as it differs between the repository and a fork: this puts
+      # the address of the site in front, checks every page has a canonical link and a link preview, and writes the sitemap
+      - name: Make the addresses of the pages absolute and write the sitemap
+        run: bun .github/scripts/site-urls.ts --base-url "${{ steps.site.outputs.base_url }}"
 
       # What the build reads but a visitor has no use for
       - name: Leave the build's own files out of the site
