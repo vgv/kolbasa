@@ -1,0 +1,29 @@
+# The diagrams drawn by hand for the site, and the block of a doc each one replaces.
+#
+# A doc keeps its box-drawing block, which GitHub shows; the site shows the picture in its place. "block" is the
+# start of the SHA-256 of the block's text: when the block changes, the build fails and lists the doc's blocks with
+# their hashes. Redraw the picture to match (draw-diagrams.py), then put the new hash here.
+
+- doc: Architecture.md
+  block: edac2e0d
+  svg: message-lifecycle.svg
+
+- doc: Message state transitions.md
+  block: edac2e0d
+  svg: message-lifecycle.svg
+
+- doc: Cluster architecture.md
+  block: 9d3396fc
+  svg: single-node-and-cluster.svg
+
+- doc: Cluster architecture.md
+  block: d8143cd1
+  svg: shard-stable-a.svg
+
+- doc: Cluster architecture.md
+  block: 9a3135d3
+  svg: shard-migrating.svg
+
+- doc: Cluster architecture.md
+  block: d53ad7a3
+  svg: shard-stable-b.svg

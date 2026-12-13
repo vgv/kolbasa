@@ -6,13 +6,18 @@ The page keeps its releases in a JavaScript array between the `REL:BEGIN` and `R
 that array from CHANGELOG.md, so the page never needs editing by hand. The Pages workflow runs it before every deploy.
 
 Usage: changelog-to-site.py [CHANGELOG.md] [site/changelog.html]
+
+Needs the packages of requirements.txt, next to this script: it reads site/docs-nav.yml.
 """
 
 import json
+import os
 import re
 import sys
 
-REPO = 'https://github.com/vgv/kolbasa'
+import sitenav
+
+REPO = sitenav.REPO
 
 KINDS = {
     'Breaking changes': 'b',
@@ -37,15 +42,21 @@ def fail(message):
     sys.exit(f'changelog-to-site: {message}')
 
 
-def links(text):
+def links(text, docs):
     """
-    Makes every link absolute: a path in the repository becomes its page on GitHub.
+    Points every link where the changelog page can follow it: a doc of the site's documentation becomes its page,
+    docs/<slug>.html, any other path in the repository its page on GitHub.
     """
 
     def absolute(m):
         target = m.group(2) or m.group(3)
         if not re.match(r'https?://', target):
-            target = f'{REPO}/blob/main/{target}'
+            path, _, anchor = target.partition('#')
+            directory, name = os.path.split(path.replace('%20', ' '))
+            if directory == 'docs' and name in docs:
+                target = f'docs/{docs[name]["slug"]}.html' + (f'#{anchor}' if anchor else '')
+            else:
+                target = f'{REPO}/blob/main/{target}'
         return f'[{m.group(1)}]({target.replace(" ", "%20")})'
 
     # Code blocks are left as they are
@@ -86,7 +97,7 @@ def bullets(lines):
     return items
 
 
-def parse(text):
+def parse(text, docs):
     releases = []
     for block in re.split(r'^(?=## )', text, flags=re.M)[1:]:
         lines = block.rstrip('\n').split('\n')
@@ -116,7 +127,7 @@ def parse(text):
             s = SECTION.match(line)
             if s:
                 if kind:
-                    items += [[kind, links(item)] for item in bullets(section)]
+                    items += [[kind, links(item, docs)] for item in bullets(section)]
                 if s.group(1) == 'END':
                     break
                 if s.group(1) not in KINDS:
@@ -127,7 +138,7 @@ def parse(text):
                 section.append(line)
 
         releases.append({
-            'v': version, 'h': links(headline), 'i': items,
+            'v': version, 'h': links(headline, docs), 'i': items,
             'previous': previous.group(1) if previous else None
         })
 
@@ -167,8 +178,13 @@ def main():
     changelog = sys.argv[1] if len(sys.argv) > 1 else 'CHANGELOG.md'
     page = sys.argv[2] if len(sys.argv) > 2 else 'site/changelog.html'
 
+    # The docs of the site's documentation, so a link to one leads to its page; docs-nav.yml is in site/, next to the page
+    try:
+        docs = sitenav.page_by_file(sitenav.load(os.path.join(os.path.dirname(page), 'docs-nav.yml')))
+    except sitenav.NavError as e:
+        fail(str(e))
     with open(changelog, encoding='utf-8') as f:
-        releases = parse(f.read())
+        releases = parse(f.read(), docs)
     with open(page, encoding='utf-8') as f:
         html = f.read()
 

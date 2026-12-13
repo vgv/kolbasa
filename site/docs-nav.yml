@@ -1,0 +1,36 @@
+# The documentation section of the site: which docs it shows, in which groups and in which order.
+#
+# .github/scripts/docs-to-site.py builds a page for every `file` below, in this order. The sidebar, the Previous / Next
+# links and the first page of the section all come from here, so a new doc is the .md file plus one line in this list.
+#
+# A page entry:
+#   file   the .md file in docs/, the only required key
+#   title  the label in the sidebar; the file name without .md by default
+#   slug   the page's address, docs/<slug>.html; the file name in lower case, spaces turned into hyphens, by default
+#
+# An entry with `href` instead of `file` is a link to another page of the site, shown in the sidebar only.
+#
+# The first page of the first group is where the Docs link of the site leads.
+
+groups:
+  - name: Basics
+    pages:
+      - file: Architecture.md
+      - file: Message state transitions.md
+      - file: Message IDs.md
+      - file: Patterns.md
+
+  - name: Integrations
+    pages:
+      - file: Spring Boot.md
+      - file: Metrics.md
+      - file: SQL dump.md
+
+  - name: Cluster
+    pages:
+      - file: Cluster architecture.md
+      - title: Butcher CLI
+        href: butcher.html
+      - file: Butcher.md
+        title: Butcher guide
+        slug: butcher-guide

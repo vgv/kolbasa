@@ -1,7 +1,9 @@
 name: Landing page
 
-# Publishes site/ to GitHub Pages. Runs when the site or CHANGELOG.md changes, and after every release, so the version in
-# the install snippet and the releases on the changelog page follow the latest release without anyone editing the site.
+# Builds the site and publishes it to GitHub Pages. Runs when the site, the docs or CHANGELOG.md change, and after every
+# release, so the version in the install snippet and the releases on the changelog page follow the latest release
+# without anyone editing the site. On a pull request it only builds: the docs and every link of the site are checked
+# before the merge, nothing is published.
 #
 # A release is "On push to main": it builds, publishes and pushes the release tag. That tag can't start this workflow, as
 # GitHub starts no workflow for a push made with GITHUB_TOKEN, so this one waits for the release workflow to finish
@@ -12,8 +14,16 @@ on:
       - main
     paths:
       - site/**
+      - docs/**
       - CHANGELOG.md
-      - .github/scripts/changelog-to-site.py
+      - .github/scripts/**
+      - .github/workflows/pages.yml
+  pull_request:
+    paths:
+      - site/**
+      - docs/**
+      - CHANGELOG.md
+      - .github/scripts/**
       - .github/workflows/pages.yml
   workflow_run:
     workflows:
@@ -24,28 +34,51 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
-  group: pages
-  cancel-in-progress: false
+  group: pages-${{ github.event_name == 'pull_request' && github.ref || 'deploy' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  deploy:
+  build:
     runs-on: ubuntu-latest
     # After a release only if it succeeded: a failed one pushed no tag
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
 
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    permissions:
+      contents: read
+      pages: read
+
+    env:
+      PUBLISH: ${{ github.event_name != 'pull_request' }}
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: .github/scripts/requirements.txt
+
+      - name: Install the build scripts' packages
+        run: pip install -r .github/scripts/requirements.txt
+
+      - name: Setup Pages
+        id: pages
+        if: env.PUBLISH == 'true'
+        uses: actions/configure-pages@v6
+
+      # Where the site lives: the Pages address when publishing, the repository's own site for a pull request
+      - name: Find the address of the site
+        id: site
+        env:
+          BASE_URL: ${{ steps.pages.outputs.base_url || 'https://vgv.github.io/kolbasa' }}
+        run: echo "base_url=${BASE_URL%/}" >> "$GITHUB_OUTPUT"
 
       - name: Put the latest release version into the page
         run: |
@@ -59,26 +92,50 @@ jobs:
           grep -q "^const V = '${version}';" site/index.html
 
       - name: Put the releases from CHANGELOG.md into the changelog page
-        run: python3 .github/scripts/changelog-to-site.py CHANGELOG.md site/changelog.html
+        run: python .github/scripts/changelog-to-site.py CHANGELOG.md site/changelog.html
 
-      - name: Setup Pages
-        id: pages
-        uses: actions/configure-pages@v6
-
-      # Link previews need an absolute og:image, and the address of the site differs between the repository and a fork
-      - name: Make the preview image address absolute
+      # Link previews need an absolute og:url and og:image, and the address of the site differs between the repository
+      # and a fork: the pages carry them relative, and this puts the address in front
+      - name: Make the link preview addresses absolute
         env:
-          BASE_URL: ${{ steps.pages.outputs.base_url }}
+          BASE_URL: ${{ steps.site.outputs.base_url }}
         run: |
-          test -n "$BASE_URL"
-          sed -i "s|<meta property=\"og:image\" content=\"og.png\">|<meta property=\"og:image\" content=\"${BASE_URL}/og.png\">|" site/index.html
-          grep -q "<meta property=\"og:image\" content=\"${BASE_URL}/og.png\">" site/index.html
+          for page in index butcher changelog; do
+            sed -i -E "s#<meta property=\"og:(url|image)\" content=\"([^\":]+)\">#<meta property=\"og:\1\" content=\"${BASE_URL}/\2\">#" "site/${page}.html"
+            grep -q "<meta property=\"og:url\" content=\"${BASE_URL}/${page}.html\">" "site/${page}.html"
+            grep -q "<meta property=\"og:image\" content=\"${BASE_URL}/og.png\">" "site/${page}.html"
+          done
 
-      - name: Upload the page
+      # Last, as it checks the links of every page of the site, the ones above included. A pull request is built
+      # strictly: a broken link or doc fails it, to be fixed before the merge. A deploy is built leniently: a problem
+      # that reached main anyway is a warning on the run, and the rest of the site still goes out
+      - name: Build the documentation pages from docs/ and check every link
+        run: python .github/scripts/docs-to-site.py --base-url "${{ steps.site.outputs.base_url }}" ${{ env.PUBLISH == 'true' && '--lenient' || '' }}
+
+      # What the build reads but a visitor has no use for
+      - name: Leave the build's own files out of the site
+        run: rm site/README.md site/docs-nav.yml
+
+      - name: Upload the site
+        if: env.PUBLISH == 'true'
         uses: actions/upload-pages-artifact@v5
         with:
           path: site
 
+  deploy:
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+
+    permissions:
+      pages: write
+      id-token: write
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v5

@@ -9,6 +9,7 @@
 <meta property="og:type" content="website">
 <meta property="og:title" content="kolbasa: message and job queues on PostgreSQL">
 <meta property="og:description" content="A Kotlin library for Java and Kotlin services. Transactional sends, deduplication, delays, retries, dead-letter queues and clusters, on the PostgreSQL you already run.">
+<meta property="og:url" content="index.html">
 <meta property="og:image" content="og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
@@ -26,7 +27,7 @@
 :root{color-scheme:light dark;
 --bg:light-dark(#ffffff,#0a0a0a);--ink:light-dark(#0a0a0a,#ededed);--mute:light-dark(#404040,#b8b8b8);
 --line:light-dark(#e5e5e5,#262626);--soft:light-dark(#f5f5f5,#141414);
---band:light-dark(#0a0a0a,#141414);--bandink:#ffffff;--bandmute:#c4c4c4;
+--band:#0f1b2d;--bandink:#ffffff;--bandmute:#b8c2d1;
 --acc:light-dark(#d93036,#ff6166);--ok:light-dark(#1f8a5b,#4cc38a);--other:#8f8f8f;--brand:#f0642a;
 --code:light-dark(#f5f5f5,#141414);--term:#111111;--termink:#e5e5e5}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -52,7 +53,7 @@ nav .wrap{display:flex;align-items:center;gap:24px;flex-wrap:wrap}
 .btn.primary{background:#f0642a;color:#0a0a0a}.btn.primary:hover{background:#ff7a45}
 .btn.ghost{background:rgba(255,255,255,.12);color:#fff;box-shadow:inset 0 0 0 1px rgba(255,255,255,.35)}.btn.ghost:hover{background:rgba(255,255,255,.2)}
 .btn:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid #8f8f8f;outline-offset:2px}
-.hero{background:var(--band);color:var(--bandink);padding-top:clamp(32px,5vw,64px);border-bottom:1px solid light-dark(transparent,#262626)}
+.hero{background:radial-gradient(ellipse 70% 80% at 0% 100%,rgba(51,103,145,.35),transparent 70%),var(--band);color:var(--bandink);padding-top:clamp(32px,5vw,64px);border-bottom:1px solid light-dark(transparent,#1e2d44)}
 .hero .top{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1fr);gap:32px 56px;align-items:end}
 .hero .lead{font-size:clamp(17px,1.6vw,20px);color:var(--bandmute);max-width:60ch;margin-top:18px}
 .cta{display:flex;gap:12px;flex-wrap:wrap}
@@ -66,29 +67,32 @@ nav .wrap{display:flex;align-items:center;gap:24px;flex-wrap:wrap}
 .live i{width:8px;height:8px;border-radius:50%;background:#4cc38a;display:block}
 .termbody{display:grid;grid-template-columns:minmax(0,1fr) 340px}
 .tbl{overflow-x:auto;padding:6px 6px 12px}
-table.q{border-collapse:collapse;width:100%;font:14px/1.4 "JetBrains Mono",monospace;min-width:760px;table-layout:fixed}
+table.q{border-collapse:collapse;width:100%;font:15px/1.4 "JetBrains Mono",monospace;min-width:520px;table-layout:fixed}
 table.q th{color:#737373;font-weight:400;text-align:left;padding:8px 12px;border-bottom:1px solid #262626}
 table.q td{padding:7px 12px;border-bottom:1px solid #1c1c1c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 table.q td.n{text-align:right;color:#a3a3a3}
-table.q tr.new td{animation:flash 1.2s ease-out}
+table.q tr.new td{animation:flash 2.4s ease-out}
 table.q tr.gone td{opacity:.35;text-decoration:line-through}
 @keyframes flash{from{background:rgba(76,195,138,.22)}to{background:transparent}}
 .st{display:inline-block;padding:1px 8px;border-radius:5px;font-size:13px}
 .st.ready{background:#262626;color:#e5e5e5}.st.flight{background:#4a3a12;color:#f3cf7a}.st.delayed{background:transparent;color:#a3a3a3;box-shadow:inset 0 0 0 1px #404040}
 .st.deleted{background:#173c2c;color:#7fe0b0}.st.retry,.st.dlq{background:#4d2216;color:#ffab8f}
-table.q tbody tr{height:36px}
-table.q tr.hot td{background:rgba(255,255,255,.07)}
+table.q tbody tr{height:40px}table.q td.cur{box-shadow:inset 3px 0 0 #f0642a}
+table.q tr.hot td{background:rgba(255,255,255,.07);transition:background .6s}
 .note{color:var(--bandmute);font-size:14px;margin-top:12px}
 .above{color:var(--bandmute);font-size:16px;margin-top:clamp(28px,4vw,44px)}
-.term{margin-top:12px;border:1px solid #262626}
-.log{border-left:1px solid #262626;padding:14px 18px 16px;font-size:14px}
-.log .k{color:#737373}
-.log ol{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:12px;height:228px;overflow:hidden;align-content:start}
-.log li{opacity:.4;transition:opacity .4s}.log li:first-child{opacity:1}
-.log code{display:block;font:600 13px "JetBrains Mono",monospace;margin-bottom:2px}
-.log .send code{color:#e5e5e5}.log .recv code{color:#f3cf7a}.log .del code{color:#7fe0b0}.log .retry code,.log .dlq code{color:#ffab8f}
-.log span{color:#d4d4d4}
-.log .dl{margin-top:14px;padding-top:12px;border-top:1px solid #262626;color:#737373}.log .dl b{color:#ff8f6b}
+.term{margin-top:12px;border:1px solid #24344c}
+.life{border-left:1px solid #262626;padding:14px 18px 16px;font-size:14px}
+.life .k{color:#737373}
+.life ol{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:4px}
+.life li{position:relative;display:grid;grid-template-columns:22px minmax(0,1fr);gap:0 10px;padding:6px 10px;border-radius:8px;opacity:.45;transition:opacity .6s,background .6s}
+.life li.on{opacity:1;background:#1c1c1c}
+.life li i{font-style:normal;font-weight:700;color:#a3a3a3;text-align:center}
+.life li b{font-weight:600;color:#fff}.life li code{font:12px "JetBrains Mono",monospace;color:#8f8f8f;margin-left:6px}
+.life li span{grid-column:2;color:#c4c4c4}
+.life li em{position:absolute;top:8px;right:10px;font:600 12px "JetBrains Mono",monospace;font-style:normal;color:#ffab8f}
+.life li.send.on i{color:#e5e5e5}.life li.recv.on i{color:#f3cf7a}.life li.del.on i{color:#7fe0b0}.life li.retry.on i,.life li.dlq.on i{color:#ffab8f}
+.life .dl{margin-top:12px;padding-top:10px;border-top:1px solid #262626;color:#737373}.life .dl b{color:#ff8f6b}
 .grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(28px,4vw,56px);align-items:start}
 .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px 40px}
 .sub{color:var(--mute);font-size:18px;max-width:62ch;margin-top:14px}
@@ -164,6 +168,7 @@ pre{margin:0;padding:18px 20px;font-size:14px;line-height:1.65;overflow-x:auto;t
 .gx-s{fill:var(--mute);font:13px "JetBrains Mono",monospace}
 .gx-w{fill:none;stroke:color-mix(in srgb,var(--mute) 35%,var(--bg));stroke-width:2}
 .gx-dot{fill:var(--brand);stroke:var(--bg);stroke-width:2}
+.gx-out{fill:none;stroke:var(--ink);stroke-width:2}.gx-liq{fill:var(--soft)}.gx-lt{fill:var(--line)}
 .growx .same{margin-top:18px;padding:14px 20px;border-left:4px solid var(--brand);background:var(--soft);border-radius:0 10px 10px 0;color:var(--mute)}
 .growx .same b{color:var(--ink)}
 @media(max-width:900px){.gx-body{grid-template-columns:minmax(0,1fr)}}
@@ -184,7 +189,7 @@ pre{margin:0;padding:18px 20px;font-size:14px;line-height:1.65;overflow-x:auto;t
 .opt a{color:var(--ink);text-decoration-color:var(--brand);text-underline-offset:3px}
 .cmd{margin-top:24px;display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap}
 .cmd pre{background:var(--term);color:var(--termink);border-radius:10px;padding:14px 18px;flex:1 1 320px}
-.close{background:var(--band);color:#fff;border-top:1px solid light-dark(transparent,#262626)}
+.close{background:var(--band);color:#fff;border-top:1px solid light-dark(transparent,#1e2d44)}
 .close .wrap{display:flex;align-items:center;justify-content:space-between;gap:24px;flex-wrap:wrap}
 .close p{color:var(--bandmute);margin-top:10px}
 footer{padding:32px max(5vw,16px);font-size:15px;color:var(--mute);border-top:1px solid var(--line)}
@@ -192,8 +197,8 @@ footer .wrap{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}
 footer a{text-decoration:none}footer a:hover{color:var(--ink)}
 footer .end{flex-basis:100%;margin-top:6px;padding-top:16px;border-top:1px solid var(--line)}
 @media(max-width:1180px){.hero .top{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:900px){.steps>li,.nospring{grid-template-columns:minmax(0,1fr)}.modes{grid-template-columns:minmax(0,1fr)}.hero .top,.grid2,.inst{grid-template-columns:minmax(0,1fr)}.grid3{grid-template-columns:minmax(0,1fr)}.termbody{grid-template-columns:minmax(0,1fr)}.log{border-left:0;border-top:1px solid #262626}.log ol{height:140px}.log li:nth-child(n+3){display:none}}
-@media(max-width:600px){.links{display:none}footer .end{margin-left:0}}
+@media(max-width:900px){.steps>li,.nospring{grid-template-columns:minmax(0,1fr)}.modes{grid-template-columns:minmax(0,1fr)}.hero .top,.grid2,.inst{grid-template-columns:minmax(0,1fr)}.grid3{grid-template-columns:minmax(0,1fr)}.termbody{grid-template-columns:minmax(0,1fr)}.life{border-left:0;border-top:1px solid #262626}}
+@media(max-width:600px){table.q{min-width:0}table.q .d,table.q .dcol{display:none}table.q col:last-child{width:auto}.links{display:none}footer .end{margin-left:0}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}table.q tr.new td{animation:none}}
 </style>
 </head>
@@ -201,7 +206,7 @@ footer .end{flex-basis:100%;margin-top:6px;padding-top:16px;border-top:1px solid
 
 <nav><div class="wrap">
   <a class="logo" href="#top"><svg viewBox="0 0 128 128" aria-hidden="true"><circle cx="64" cy="64" r="57" fill="none" stroke="currentColor" stroke-width="9"/><path d="M78.90 35.68A32 32 0 1 1 49.10 35.68" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><circle cx="94.43" cy="54.11" r="10.5" fill="currentColor"/><circle cx="82.81" cy="89.89" r="10.5" fill="currentColor"/><circle cx="45.19" cy="89.89" r="10.5" fill="currentColor"/><circle cx="33.57" cy="54.11" r="10.5" fill="currentColor"/><circle cx="64.00" cy="32.00" r="10.5" fill="#f0642a"/></svg>kolbasa</a>
-  <div class="links"><a href="#modes">Modes</a><a href="#features">Features</a><a href="#spring">Spring Boot</a><a href="#install">Install</a><a href="butcher.html">Butcher</a><a href="changelog.html">Changelog</a><a class="gh" href="https://github.com/vgv/kolbasa"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.130-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.780-.2-3.640-.89-3.640-3.950 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a></div>
+  <div class="links"><a href="#modes">Modes</a><a href="#features">Features</a><a href="#spring">Spring Boot</a><a href="#install">Install</a><a href="docs/architecture.html">Docs</a><a href="butcher.html">Butcher</a><a href="changelog.html">Changelog</a><a class="gh" href="https://github.com/vgv/kolbasa"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.130-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.780-.2-3.640-.89-3.640-3.950 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a></div>
 </div></nav>
 
 <header class="hero band" id="top"><div class="wrap">
@@ -216,15 +221,21 @@ footer .end{flex-basis:100%;margin-top:6px;padding-top:16px;border-top:1px solid
     </div>
   </div>
 
-  <p class="above">This is the whole queue: one table in your PostgreSQL. A simulation, running live.</p>
+  <p class="above">This is the whole queue: one table in your PostgreSQL. Your service adds a row, a worker takes it, and the row is deleted when the work is done.</p>
   <div class="term" aria-label="Simulation of a kolbasa queue table">
-    <div class="termbar"><span class="dots"><i></i><i></i><i></i></span><span class="q mono"><b>SELECT</b> id, scheduled_at, remaining_attempts, data <b>FROM</b> q_emails;</span><button class="live" id="live" type="button"><i></i><span>live</span></button></div>
+    <div class="termbar"><span class="dots"><i></i><i></i><i></i></span><span class="q mono"><b>SELECT</b> * <b>FROM</b> q_emails;</span><button class="live" id="live" type="button"><i></i><span>live</span></button></div>
     <div class="termbody">
-      <div class="tbl"><table class="q"><colgroup><col style="width:124px"><col style="width:76px"><col style="width:156px"><col style="width:184px"><col></colgroup><thead><tr><th></th><th>id</th><th>scheduled_at</th><th style="text-align:right">remaining_attempts</th><th>data</th></tr></thead><tbody id="rows"></tbody></table></div>
-      <div class="log"><div class="k">What just happened</div><ol id="log"></ol><div class="dl">q_emails_dlq: <b id="c-dlq">0</b> rows</div></div>
+      <div class="tbl"><table class="q"><colgroup><col style="width:84px"><col class="dcol"><col style="width:200px"></colgroup><thead><tr><th>id</th><th class="d">data</th><th>status</th></tr></thead><tbody id="rows"></tbody></table></div>
+      <div class="life"><div class="k">Life of a message</div><ol id="life">
+        <li class="send"><i>1</i><b>Sent<code>producer.send()</code></b><span>A new row appears, waiting.</span></li>
+        <li class="recv"><i>2</i><b>Taken<code>consumer.receive()</code></b><span>A worker takes it. Other workers skip it.</span></li>
+        <li class="del"><i>3</i><b>Done<code>consumer.delete()</code></b><span>The row is deleted.</span></li>
+        <li class="retry"><i>&#8634;</i><b>Failed</b><span>Not done in 30&nbsp;s: back to waiting, for another try.</span></li>
+        <li class="dlq"><i>&#215;</i><b>Out of tries</b><span>Moved to the dead-letter queue to inspect.</span></li>
+      </ol><div class="dl">q_emails_dlq: <b id="c-dlq">0</b> rows</div></div>
     </div>
   </div>
-  <p class="note">The state is not a column: kolbasa derives it from <code>scheduled_at</code>, <code>remaining_attempts</code> and <code>processing_at</code>. <a href="https://github.com/vgv/kolbasa/blob/main/docs/Message%20state%20transitions.md" style="color:#fff">How states change</a></p>
+  <p class="note"><a href="docs/message-state-transitions.html" style="color:#fff">How message states work</a></p>
 </div></header>
 
 <section class="band" id="how"><div class="wrap grid2">
@@ -244,7 +255,7 @@ footer .end{flex-basis:100%;margin-top:6px;padding-top:16px;border-top:1px solid
   <p class="sub">Day one needs only PostgreSQL, and if you already run it, just a connection to it. When the product grows, the same queues spread over up to 1024 shards on many servers. Switch below and see what changes.</p>
   <div class="growx" id="growx">
     <div class="gx-head"><div class="seg" role="tablist" aria-label="Deployment"><button type="button" role="tab" data-gm="one" aria-selected="true">One database</button><button type="button" role="tab" data-gm="cluster" aria-selected="false">Cluster</button></div><span class="gx-cap" id="gxcap"></span></div>
-    <div class="gx-body"><pre class="gx-code" id="gxcode"></pre><div class="gx-fig"><svg id="gxsvg" viewBox="0 0 520 300" role="img" aria-label="Your service sends messages to one PostgreSQL; switched to Cluster, the same service and code send them across three servers"></svg></div></div>
+    <div class="gx-body"><pre class="gx-code" id="gxcode"></pre><div class="gx-fig"><svg id="gxsvg" viewBox="0 0 520 300" role="img" aria-label="Your service sends messages to one PostgreSQL that is 80% full; switched to Cluster, the same service and code send them across three servers, each 26% full"></svg></div></div>
     <p class="same"><b>Your business code does not change.</b> Only the two lines that construct <code>Producer</code> and <code>Consumer</code> do. No rows are rewritten and no tables reshaped: the message id and shard column are there from day one, and <a href="butcher.html"><code>butcher</code></a> moves shards between live nodes.</p>
   </div>
   <div class="wayup"><h3>Ready for the way up</h3><p>Growth rarely happens in one jump. kolbasa ships the three pieces for taking it step by step, so you will not outgrow the library halfway.</p></div>
@@ -285,7 +296,7 @@ footer .end{flex-basis:100%;margin-top:6px;padding-top:16px;border-top:1px solid
     <li><div class="stxt"><h3><span class="num">2</span>Declare your queues</h3><p>One settings bean switches the starter on. At startup it creates or updates the tables, after Flyway and Liquibase, together with their dead-letter and archive queues, and registers <code>Producer</code>, <code>Consumer</code>, <code>Mutator</code> and <code>Inspector</code> beans.</p></div><div class="codebox" data-code="sbconf"></div></li>
     <li><div class="stxt"><h3><span class="num">3</span>Send and handle</h3><p>Inject <code>Producer</code> where you send. Declare a <code>QueueWorker</code> bean where you handle: it starts once the application is up and stops first on shutdown. Do not call <code>start()</code> yourself.</p></div><div class="codebox" data-code="sbuse"></div></li>
   </ol>
-  <p class="opt">Metrics through Actuator and tracing through <code>kolbasa-opentelemetry</code> plug in on their own. In tests, <code>kolbasa.workers.auto-startup=false</code> keeps workers stopped. <a href="https://github.com/vgv/kolbasa/blob/main/docs/Spring%20Boot.md">Spring Boot docs</a></p>
+  <p class="opt">Metrics through Actuator and tracing through <code>kolbasa-opentelemetry</code> plug in on their own. In tests, <code>kolbasa.workers.auto-startup=false</code> keeps workers stopped. <a href="docs/spring-boot.html">Spring Boot docs</a></p>
   <div class="nospring">
     <div><h3>Without Spring</h3><p>The same <code>QueueWorker</code> runs in any JVM service. A <code>QueueProcessor</code> handles one batch per call; the worker runs it on its own threads, deletes what you handled, backs off on errors and stops cleanly. You call <code>start()</code> and <code>stop()</code>.</p></div>
     <div class="codebox" data-code="worker"></div>
@@ -311,21 +322,15 @@ cd kolbasa
 
 <section class="close band"><div class="wrap">
   <div><h2>Stop running a broker you don't need</h2><p>Your messages get the same backups, transactions and SQL as the rest of your data.</p></div>
-  <div class="cta"><a class="btn primary" href="https://github.com/vgv/kolbasa">Star on GitHub</a><a class="btn ghost" href="https://github.com/vgv/kolbasa/blob/main/docs/Architecture.md">Read the docs</a></div>
+  <div class="cta"><a class="btn primary" href="https://github.com/vgv/kolbasa">Star on GitHub</a><a class="btn ghost" href="docs/architecture.html">Read the docs</a></div>
 </div></section>
 
 <footer><div class="wrap">
-  <a href="https://github.com/vgv/kolbasa">GitHub</a>
-  <a href="https://central.sonatype.com/artifact/io.github.vgv/kolbasa">Maven Central</a>
-  <a href="https://github.com/vgv/kolbasa/blob/main/docs/Architecture.md">Architecture</a>
-  <a href="https://github.com/vgv/kolbasa/blob/main/docs/Patterns.md">Patterns</a>
-  <a href="https://github.com/vgv/kolbasa/blob/main/docs/Cluster%20architecture.md">Cluster</a>
-  <a href="https://github.com/vgv/kolbasa/blob/main/docs/Metrics.md">Metrics</a>
-  <a href="https://github.com/vgv/kolbasa/blob/main/docs/SQL%20dump.md">SQL dump</a>
-  <a href="https://github.com/vgv/kolbasa/blob/main/docs/Message%20IDs.md">Message IDs</a>
-  <a href="https://github.com/vgv/kolbasa/blob/main/docs/Spring%20Boot.md">Spring Boot</a>
+  <a href="docs/architecture.html">Docs</a>
   <a href="butcher.html">Butcher</a>
   <a href="changelog.html">Changelog</a>
+  <a href="https://github.com/vgv/kolbasa">GitHub</a>
+  <a href="https://central.sonatype.com/artifact/io.github.vgv/kolbasa">Maven Central</a>
   <span class="end">Apache License 2.0</span>
 </div></footer>
 
@@ -547,50 +552,50 @@ document.addEventListener('click', e => {
 
 document.getElementById('cmdcopy').addEventListener('click', e => copyText(document.getElementById('cmd').textContent, e.currentTarget));
 
-/* live queue simulation: one event per beat, each explained in the log */
-const S = {delayed: 'SCHEDULED', ready: 'READY', flight: 'IN_FLIGHT', retry: 'RETRY', dlq: 'DEAD', deleted: 'deleted'};
+/* live queue simulation: one slow step at a time; the matching stage on the right lights up */
+const S = {ready: 'waiting', flight: 'taken by a worker', deleted: 'done, deleted', dlq: 'to dead-letter'};
 const KINDS = ['welcome:user/', 'receipt:order/', 'reset:user/', 'digest:user/'];
-let nextId = 1041, beat = 0, seed = 7, rows = [], log = [], dlqCount = 0;
+const MAX = 6, TRIES = 3;
+let nextId = 1041, beat = 0, seed = 7, rows = [], dlqCount = 0, act = null;
 const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-rows.push({id: 1040, state: 'delayed', sched: 'now + 30 days', rem: 3, data: 'account-delete:user/8812'});
-[0, 1, 2].forEach(() => { const id = nextId++; rows.push({id, state: 'ready', sched: 'now', rem: 3, data: KINDS[id % 4] + (4000 + Math.floor(rnd() * 5000)), poison: id % 5 === 2}); });
-const say = (call, text, kind) => { log.unshift({call, text, kind}); log = log.slice(0, 3); };
-const send = () => {
-  if (rows.length >= 7) return;
-  const id = nextId++;
-  const r = {id, state: 'ready', sched: 'now', rem: 3, data: KINDS[id % 4] + (4000 + Math.floor(rnd() * 5000)), poison: id % 5 === 2, hot: true, fresh: true};
-  rows.push(r);
-  say('producer.send()', `inserted row ${id}`, 'send');
-};
+const mk = () => { const id = nextId++; return {id, state: 'ready', tries: 0, data: KINDS[id % 4] + (4000 + Math.floor(rnd() * 5000)), poison: id % 7 === 4}; };
+for (let i = 0; i < 3; i++) rows.push(mk());
+const send = () => { const r = mk(); r.fresh = true; rows.push(r); act = {kind: 'send', id: r.id}; };
 const receive = () => {
-  const r = rows.find(x => x.state === 'ready' || x.state === 'retry');
-  if (!r) return send();
-  r.state = 'flight'; r.rem--; r.sched = 'now + 30 s'; r.hot = true;
-  say('consumer.receive()', `took ${r.id}; hidden from other consumers for 30\u00a0s`, 'recv');
+  const r = rows.find(x => x.state === 'ready');
+  r.state = 'flight'; r.tries++; act = {kind: 'recv', id: r.id};
 };
 const finish = () => {
   const r = rows.find(x => x.state === 'flight');
-  if (!r) return receive();
-  r.hot = true;
-  if (!r.poison) { r.state = 'deleted'; r.leaving = true; say('consumer.delete()', `${r.id} handled, row deleted`, 'del'); }
-  else if (r.rem > 0) { r.state = 'retry'; r.sched = 'now'; say('timeout', `${r.id} failed and was not deleted in 30\u00a0s: visible again, ${r.rem} ${r.rem === 1 ? 'attempt' : 'attempts'} left`, 'retry'); }
-  else { r.state = 'dlq'; r.leaving = true; dlqCount++; say('no attempts left', `${r.id} is DEAD, moved to q_emails_dlq`, 'dlq'); }
+  if (!r.poison) { r.state = 'deleted'; r.leaving = true; act = {kind: 'del', id: r.id}; }
+  else if (r.tries < TRIES) { r.state = 'ready'; r.retried = true; act = {kind: 'retry', id: r.id, left: TRIES - r.tries}; }
+  else { r.state = 'dlq'; r.leaving = true; dlqCount++; act = {kind: 'dlq', id: r.id}; }
 };
 const step = () => {
   rows = rows.filter(r => !r.leaving);
-  rows.forEach(r => { r.hot = false; r.fresh = false; });
+  rows.forEach(r => { r.fresh = false; });
   const a = beat++ % 3;
-  if (a === 0) { if (rows.length < 7) send(); else receive(); }
-  else if (a === 1) receive();
-  else finish();
+  const flight = rows.some(r => r.state === 'flight'), ready = rows.some(r => r.state === 'ready');
+  let want = ['send', 'recv', 'fin'][a];
+  if (want === 'send' && rows.length >= MAX) want = flight ? 'fin' : 'recv';
+  if (want === 'recv' && !ready) want = flight ? 'fin' : 'send';
+  if (want === 'fin' && !flight) want = ready ? 'recv' : 'send';
+  if (want === 'send') send(); else if (want === 'recv') receive(); else finish();
 };
-const tbody = document.getElementById('rows'), logEl = document.getElementById('log');
+const tbody = document.getElementById('rows'), lifeEl = document.getElementById('life');
+const label = r => r.state === 'ready' && r.retried ? `waiting, try ${r.tries + 1}/${TRIES}` : S[r.state];
 const render = () => {
-  tbody.innerHTML = rows.map(r => `<tr class="${r.hot ? 'hot' : ''}${r.fresh ? ' new' : ''}${r.leaving ? ' gone' : ''}"><td><span class="st ${r.state}">${S[r.state]}</span></td><td>${r.id}</td><td>${esc(r.sched)}</td><td class="n">${r.rem}</td><td>${esc(r.data)}</td></tr>`).join('') + '<tr><td colspan="5"></td></tr>'.repeat(Math.max(0, 7 - rows.length));
-  logEl.innerHTML = log.map(l => `<li class="${l.kind}"><code>${esc(l.call)}</code><span>${esc(l.text)}</span></li>`).join('');
+  tbody.innerHTML = rows.map(r => { const cur = act && act.id === r.id; return `<tr class="${cur ? 'hot' : ''}${r.fresh ? ' new' : ''}${r.leaving ? ' gone' : ''}"><td${cur ? ' class="cur"' : ''}>${r.id}</td><td class="d">${esc(r.data)}</td><td><span class="st ${r.state === 'ready' && r.retried ? 'retry' : r.state}">${esc(label(r))}</span></td></tr>`; }).join('') + '<tr><td colspan="3"></td></tr>'.repeat(Math.max(0, MAX - rows.length));
+  lifeEl.querySelectorAll('li').forEach(li => {
+    const on = act && li.classList.contains(act.kind);
+    li.classList.toggle('on', !!on);
+    let em = li.querySelector('em');
+    if (!em) { em = document.createElement('em'); li.appendChild(em); }
+    em.textContent = on ? `row ${act.id}${act.kind === 'retry' ? ` · ${act.left} ${act.left === 1 ? 'try' : 'tries'} left` : ''}` : '';
+  });
   document.getElementById('c-dlq').textContent = dlqCount;
 };
-for (let i = 0; i < 7; i++) step();
+step();
 render();
 
 const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -601,7 +606,7 @@ const setLive = () => {
   liveBtn.querySelector('i').style.background = running ? '#4cc38a' : '#737373';
   liveBtn.setAttribute('aria-pressed', String(running));
   clearInterval(timer);
-  if (running) timer = setInterval(() => { if (!document.hidden) { step(); render(); } }, 1900);
+  if (running) timer = setInterval(() => { if (!document.hidden) { step(); render(); } }, 3200);
 };
 liveBtn.addEventListener('click', () => { running = !running; setLive(); });
 setLive();
@@ -631,17 +636,22 @@ const NODES = [
   {one: ['', ''], cl: ['node B', 'shards 342–682']},
   {one: ['', ''], cl: ['node C', 'shards 683–1023']}
 ];
-const POS = {one: [{y: 150, s: 1.15, o: 1}, {y: 150, s: 1.15, o: 0}, {y: 150, s: 1.15, o: 0}], cluster: [{y: 52, s: .78, o: 1}, {y: 150, s: .78, o: 1}, {y: 248, s: .78, o: 1}]};
+const POS = {one: [{y: 150, s: 1.15, o: 1, f: .8}, {y: 150, s: 1.15, o: 0, f: .8}, {y: 150, s: 1.15, o: 0, f: .8}], cluster: [{y: 52, s: .78, o: 1, f: .26}, {y: 150, s: .78, o: 1, f: .26}, {y: 248, s: .78, o: 1, f: .26}]};
 const CX = 400, SRC = {x: 168, y: 150}, CW = 150, CH = 78;
 let mode = 'one', from = POS.one, to = POS.one, t0 = 0, dots = [], lastSpawn = 0, sd = 5;
 const rr = () => (sd = sd * 16807 % 2147483647) / 2147483647;
 const ease = f => f < .5 ? 2 * f * f : 1 - ((-2 * f + 2) ** 2) / 2;
 const TR = 750;
-const cur = now => { const f = ease(Math.min(1, Math.max(0, (now - t0) / TR))); return from.map((a, i) => ({y: a.y + (to[i].y - a.y) * f, s: a.s + (to[i].s - a.s) * f, o: a.o + (to[i].o - a.o) * f})); };
+/* disk fill drains (or refills) a little after the servers move, so the change reads on its own */
+const cur = now => { const f = ease(Math.min(1, Math.max(0, (now - t0) / TR))), g = ease(Math.min(1, Math.max(0, (now - t0 - 250) / 1400))); return from.map((a, i) => ({y: a.y + (to[i].y - a.y) * f, s: a.s + (to[i].s - a.s) * f, o: a.o + (to[i].o - a.o) * f, f: a.f + (to[i].f - a.f) * g})); };
 const cyl = (n, p) => {
   const w = CW, h = CH, ry = 12, lab = mode === 'one' ? n.one : n.cl;
+  const body = `M${-w / 2},${-h / 2} v${h} a${w / 2},${ry} 0 0 0 ${w},0 v${-h}`, yl = h / 2 - p.f * h, lw = w / 2 - 1;
   return `<g transform="translate(${CX} ${p.y}) scale(${p.s})" opacity="${p.o}">`
-    + `<path d="M${-w / 2},${-h / 2} v${h} a${w / 2},${ry} 0 0 0 ${w},0 v${-h}" class="gx-db"/>`
+    + `<path d="${body}" class="gx-db" fill="var(--bg)" stroke="none"/>`
+    + `<path d="M${-lw},${yl} V${h / 2} a${lw},${ry} 0 0 0 ${2 * lw},0 V${yl} Z" class="gx-liq"/>`
+    + `<ellipse cx="0" cy="${yl}" rx="${lw}" ry="${ry - 1}" class="gx-lt"/>`
+    + `<path d="${body}" class="gx-out"/>`
     + `<ellipse cx="0" cy="${-h / 2}" rx="${w / 2}" ry="${ry}" class="gx-top"/>`
     + `<text x="0" y="6" class="gx-n" text-anchor="middle">${lab[0]}</text>`
     + `<text x="0" y="26" class="gx-s" text-anchor="middle">${lab[1]}</text></g>`;

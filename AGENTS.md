@@ -109,13 +109,19 @@ published — plus `gradle/build-logic`, an included build holding the shared bu
   only here — it is what the tool is called, not what the API is called. Not published to Maven; it
   ships as the `butcherJar` fat jar and a container image. Anything that talks to the database belongs in
   the library, not here.
-- `docs/` — architecture and operator documentation (see below).
+- `docs/` — architecture and operator documentation (see below); the site's Docs section is built from it. A new doc
+  needs a line in `site/docs-nav.yml`, or the site's build fails.
 - `site/` — the website: the landing page `index.html`, `butcher.html` for the CLI and `changelog.html`, each one
-  self-contained, with no build step. `.github/workflows/pages.yml` publishes them to GitHub Pages on a change to
-  `site/` or `CHANGELOG.md` and after every release. It puts the latest release version into the install snippet (the
-  `const V = '…';` line), so don't bump that version by hand, and rewrites the releases array in `changelog.html` (between
-  `REL:BEGIN` and `REL:END`) from `CHANGELOG.md` with `.github/scripts/changelog-to-site.py`, so don't edit that array
-  either. Code samples on the pages are copies of the public API: when an API a page shows changes, change the page too.
+  self-contained, and the Docs section, `site/docs/`, which is built from `docs/*.md` and not committed.
+  `.github/workflows/pages.yml` builds the site and publishes it to GitHub Pages on a change to `site/`, `docs/` or
+  `CHANGELOG.md` and after every release; on a pull request it only builds. It puts the latest release version into the
+  install snippet (the `const V = '…';` line), so don't bump that version by hand, and rewrites the releases array in
+  `changelog.html` (between `REL:BEGIN` and `REL:END`) from `CHANGELOG.md` with `.github/scripts/changelog-to-site.py`,
+  so don't edit that array either. Then `.github/scripts/docs-to-site.py` turns every doc listed in `site/docs-nav.yml` into
+  a page from the template `.github/scripts/docs-page.html`, and checks every link of the site: a link to a missing
+  file or heading, or a doc missing from `docs-nav.yml`, fails the build. [site/README.md](site/README.md) says how to add a
+  doc and build the site locally. Code samples on the pages are copies of the public API: when an API a page shows
+  changes, change the page too.
 
 ## Gotchas
 

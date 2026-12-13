@@ -5,6 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>butcher: kolbasa cluster CLI</title>
 <meta name="description" content="butcher, the operator CLI for kolbasa clusters: check cluster health, set up nodes and shards, and rebalance shards between PostgreSQL nodes.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="butcher: kolbasa cluster CLI">
+<meta property="og:description" content="butcher, the operator CLI for kolbasa clusters: check cluster health, set up nodes and shards, and rebalance shards between PostgreSQL nodes.">
+<meta property="og:url" content="butcher.html">
+<meta property="og:image" content="og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='28' fill='%230f1b2d'/%3E%3Cg transform='translate(64 64) scale(1.25) translate(-64 -64)'%3E%3Cpath d='M78.90 35.68A32 32 0 1 1 49.10 35.68' fill='none' stroke='%23fff' stroke-width='5' stroke-linecap='round'/%3E%3Ccircle cx='94.43' cy='54.11' r='10.5' fill='%23fff'/%3E%3Ccircle cx='82.81' cy='89.89' r='10.5' fill='%23fff'/%3E%3Ccircle cx='45.19' cy='89.89' r='10.5' fill='%23fff'/%3E%3Ccircle cx='33.57' cy='54.11' r='10.5' fill='%23fff'/%3E%3Ccircle cx='64.00' cy='32.00' r='10.5' fill='%23f0642a'/%3E%3C/g%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -19,7 +27,7 @@
 :root{color-scheme:light dark;
 --bg:light-dark(#ffffff,#0a0a0a);--ink:light-dark(#0a0a0a,#ededed);--mute:light-dark(#404040,#b8b8b8);
 --line:light-dark(#e5e5e5,#262626);--soft:light-dark(#f5f5f5,#141414);
---band:light-dark(#0a0a0a,#141414);--bandmute:#c4c4c4;--brand:#f0642a;
+--band:#0f1b2d;--bandmute:#b8c2d1;--brand:#f0642a;
 --ok:light-dark(#1f8a5b,#4cc38a);--code:light-dark(#f5f5f5,#141414);--term:#111111;--termink:#e5e5e5}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -46,12 +54,12 @@ nav .wrap{display:flex;align-items:center;gap:24px;flex-wrap:wrap}
 .btn.primary{background:var(--brand);color:#0a0a0a}.btn.primary:hover{background:#ff7a45}
 .btn.ghost{background:rgba(255,255,255,.12);color:#fff;box-shadow:inset 0 0 0 1px rgba(255,255,255,.35)}
 a:focus-visible,button:focus-visible{outline:3px solid #8f8f8f;outline-offset:2px}
-.hero{background:var(--band);color:#fff;padding-top:clamp(32px,5vw,64px)}
+.hero{background:radial-gradient(ellipse 70% 80% at 0% 100%,rgba(51,103,145,.35),transparent 70%),var(--band);color:#fff;padding-top:clamp(32px,5vw,64px)}
 .hero .top{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:28px 56px;align-items:end}
 .lead{font-size:clamp(17px,1.6vw,20px);color:var(--bandmute);max-width:62ch;margin-top:18px}
 .cta{display:flex;gap:12px;flex-wrap:wrap}
 .facts{display:flex;flex-wrap:wrap;gap:6px 18px;color:var(--bandmute);font-size:15px;margin-top:16px}.facts b{color:#fff;font-weight:600}
-.term{margin-top:clamp(28px,4vw,44px);background:var(--term);color:var(--termink);border-radius:14px;border:1px solid #262626;overflow:hidden;box-shadow:0 24px 60px -30px rgba(0,0,0,.6)}
+.term{margin-top:clamp(28px,4vw,44px);background:var(--term);color:var(--termink);border-radius:14px;border:1px solid #24344c;overflow:hidden;box-shadow:0 24px 60px -30px rgba(0,0,0,.6)}
 .termbar{display:flex;align-items:center;gap:14px;padding:12px 18px;border-bottom:1px solid #262626;font-size:14px;flex-wrap:wrap}
 .dots{display:flex;gap:6px}.dots i{width:11px;height:11px;border-radius:50%;background:#333;display:block}
 .termbar .q{color:#a3a3a3}.termbar .q b{color:#fff;font-weight:600}
@@ -133,7 +141,7 @@ footer a{text-decoration:none}footer a:hover{color:var(--ink)}footer .end{flex-b
 
 <nav><div class="wrap">
   <a class="logo" href="index.html#top"><svg viewBox="0 0 128 128" aria-hidden="true"><circle cx="64" cy="64" r="57" fill="none" stroke="currentColor" stroke-width="9"/><path d="M78.90 35.68A32 32 0 1 1 49.10 35.68" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><circle cx="94.43" cy="54.11" r="10.5" fill="currentColor"/><circle cx="82.81" cy="89.89" r="10.5" fill="currentColor"/><circle cx="45.19" cy="89.89" r="10.5" fill="currentColor"/><circle cx="33.57" cy="54.11" r="10.5" fill="currentColor"/><circle cx="64.00" cy="32.00" r="10.5" fill="#f0642a"/></svg><span>kolbasa <small>/ butcher</small></span></a>
-  <div class="links"><a href="#migration">How a move works</a><a href="#commands">Commands</a><a href="#config">Config</a><a href="#install">Install</a><a href="index.html">kolbasa</a><a href="changelog.html">Changelog</a><a class="gh" href="https://github.com/vgv/kolbasa"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a></div>
+  <div class="links"><a href="#migration">How a move works</a><a href="#commands">Commands</a><a href="#config">Config</a><a href="#install">Install</a><a href="index.html">kolbasa</a><a href="docs/architecture.html">Docs</a><a href="changelog.html">Changelog</a><a class="gh" href="https://github.com/vgv/kolbasa"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a></div>
 </div></nav>
 
 <header class="hero band" id="top"><div class="wrap">
@@ -143,7 +151,7 @@ footer a{text-decoration:none}footer a:hover{color:var(--ink)}footer .end{flex-b
       <p class="lead">The operator CLI for kolbasa clusters. It checks cluster health and moves shards between PostgreSQL nodes. It talks to each node directly, not to your application, and producers and consumers keep working throughout.</p>
     </div>
     <div>
-      <div class="cta"><a class="btn primary" href="#install">Install butcher</a><a class="btn ghost" href="https://github.com/vgv/kolbasa/blob/main/docs/Butcher.md">Full guide</a></div>
+      <div class="cta"><a class="btn primary" href="#install">Install butcher</a><a class="btn ghost" href="docs/butcher-guide.html">Full guide</a></div>
       <div class="facts"><span><b>Docker</b> or fat jar</span><span><b>JVM</b> 17+</span><span><b>1024</b> shards</span></div>
     </div>
   </div>
@@ -263,15 +271,15 @@ node-03  password='…'</code></pre></div>
 
 <section class="close band"><div class="wrap">
   <div><h2>Start with a check</h2><p>It only reads. Run it against your cluster now and see what butcher sees.</p></div>
-  <div class="cta"><a class="btn primary" href="https://github.com/vgv/kolbasa/blob/main/docs/Butcher.md">Read the butcher guide</a><a class="btn ghost" href="index.html">Back to kolbasa</a></div>
+  <div class="cta"><a class="btn primary" href="docs/butcher-guide.html">Read the butcher guide</a><a class="btn ghost" href="index.html">Back to kolbasa</a></div>
 </div></section>
 
 <footer><div class="wrap">
   <a href="index.html">kolbasa</a>
+  <a href="docs/architecture.html">Docs</a>
   <a href="changelog.html">Changelog</a>
   <a href="https://github.com/vgv/kolbasa">GitHub</a>
-  <a href="https://github.com/vgv/kolbasa/blob/main/docs/Butcher.md">Butcher guide</a>
-  <a href="https://github.com/vgv/kolbasa/blob/main/docs/Cluster%20architecture.md">Cluster architecture</a>
+  <a href="https://central.sonatype.com/artifact/io.github.vgv/kolbasa">Maven Central</a>
   <span class="end">Apache License 2.0</span>
 </div></footer>
 

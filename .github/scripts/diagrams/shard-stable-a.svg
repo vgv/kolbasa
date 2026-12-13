@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 405" role="img" aria-label="Stable: shard 42 is owned by node A. The client produces to node A and consumes from node A; node B is in the cluster but does not handle shard 42.">
+<text class="dw-title" x="0" y="18" text-anchor="start">STABLE — shard #42 owned by node A</text>
+<rect class="dw-box " x="130" y="40" width="180" height="90" rx="10"/>
+<text class="dw-name" x="220" y="70" text-anchor="middle">client</text>
+<text class="dw-text" x="220" y="94" text-anchor="middle">producer</text>
+<text class="dw-text" x="220" y="116" text-anchor="middle">consumer</text>
+<path class="dw-arrow " d="M190,130 L190,200"/>
+<polygon class="dw-head " points="190,208 185,198 195,198"/>
+<text class="dw-label" x="180" y="175" text-anchor="end">produce</text>
+<path class="dw-arrow " d="M250,210 L250,140"/>
+<polygon class="dw-head " points="250,132 255,142 245,142"/>
+<text class="dw-label" x="260" y="175" text-anchor="start">consume</text>
+<rect class="dw-box " x="120" y="210" width="200" height="120" rx="10"/>
+<text class="dw-name" x="220" y="242" text-anchor="middle">node A</text>
+<text class="dw-text" x="220" y="270" text-anchor="middle">produce <tspan class="dw-ok">✓</tspan></text>
+<text class="dw-text" x="220" y="292" text-anchor="middle">consume <tspan class="dw-ok">✓</tspan></text>
+<rect class="dw-box idle" x="500" y="210" width="200" height="120" rx="10"/>
+<text class="dw-name" x="600" y="242" text-anchor="middle">node B</text>
+<text class="dw-label" x="600" y="270" text-anchor="middle">not serving #42</text>
+<text class="dw-label" x="0" y="372" text-anchor="start">Produce writes to node A (client → A); consume reads from node A (A → client).</text>
+<text class="dw-label" x="0" y="394" text-anchor="start">Node B is part of the cluster but doesn't handle shard #42.</text>
+</svg>

@@ -5,6 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>kolbasa changelog</title>
 <meta name="description" content="Every kolbasa release with a link to its changes: breaking changes, schema notes, additions, changes and fixes, with an upgrade helper.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="kolbasa changelog">
+<meta property="og:description" content="Every kolbasa release with a link to its changes: breaking changes, schema notes, additions, changes and fixes, with an upgrade helper.">
+<meta property="og:url" content="changelog.html">
+<meta property="og:image" content="og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='28' fill='%230f1b2d'/%3E%3Cg transform='translate(64 64) scale(1.25) translate(-64 -64)'%3E%3Cpath d='M78.90 35.68A32 32 0 1 1 49.10 35.68' fill='none' stroke='%23fff' stroke-width='5' stroke-linecap='round'/%3E%3Ccircle cx='94.43' cy='54.11' r='10.5' fill='%23fff'/%3E%3Ccircle cx='82.81' cy='89.89' r='10.5' fill='%23fff'/%3E%3Ccircle cx='45.19' cy='89.89' r='10.5' fill='%23fff'/%3E%3Ccircle cx='33.57' cy='54.11' r='10.5' fill='%23fff'/%3E%3Ccircle cx='64.00' cy='32.00' r='10.5' fill='%23f0642a'/%3E%3C/g%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -19,7 +27,7 @@
 :root{color-scheme:light dark;
 --bg:light-dark(#ffffff,#0a0a0a);--ink:light-dark(#0a0a0a,#ededed);--mute:light-dark(#404040,#b8b8b8);
 --line:light-dark(#e5e5e5,#262626);--soft:light-dark(#f5f5f5,#141414);
---band:light-dark(#0a0a0a,#141414);--bandmute:#c4c4c4;--brand:#f0642a;
+--band:#0f1b2d;--bandmute:#b8c2d1;--brand:#f0642a;
 --brk:light-dark(#c2410c,#ff8f6b);--ok:light-dark(#1f8a5b,#4cc38a);--add:light-dark(#1d4ed8,#8ab4ff);--sch:light-dark(#7c3aed,#c4a5ff)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -39,12 +47,12 @@ nav .wrap{display:flex;align-items:center;gap:24px;flex-wrap:wrap}
 .links{display:flex;gap:22px;flex-wrap:wrap;margin-left:auto;font-size:16px}
 .links a{text-decoration:none;color:var(--bandmute)}.links a.gh{display:inline-flex;align-items:center;gap:7px}.links a.gh svg{width:18px;height:18px;flex:none}.links a:hover{color:#fff}
 a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #8f8f8f;outline-offset:2px}
-.hero{background:var(--band);color:#fff}
+.hero{background:radial-gradient(ellipse 70% 80% at 0% 100%,rgba(51,103,145,.35),transparent 70%),var(--band);color:#fff}
 .hero .top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:32px 56px;align-items:end}
 .lead{font-size:clamp(17px,1.6vw,20px);color:var(--bandmute);max-width:52ch;margin-top:16px}
 .latest{display:inline-flex;gap:10px;align-items:center;margin-top:20px;font:600 15px "JetBrains Mono",monospace;color:#fff}
 .latest span{color:var(--bandmute);font-family:Onest,sans-serif;font-weight:400}
-.up{background:#111;border:1px solid #262626;border-radius:14px;padding:20px 22px}
+.up{background:#111;border:1px solid #24344c;border-radius:14px;padding:20px 22px}
 .up label{display:block;font-size:15px;color:var(--bandmute);margin-bottom:8px}
 .uprow{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 select,input[type=search]{font:500 16px Onest,sans-serif;min-height:44px;border-radius:8px;padding:0 12px}
@@ -108,7 +116,7 @@ footer a{text-decoration:none}footer a:hover{color:var(--ink)}footer .end{flex-b
 
 <nav><div class="wrap">
   <a class="logo" href="index.html#top"><svg viewBox="0 0 128 128" aria-hidden="true"><circle cx="64" cy="64" r="57" fill="none" stroke="currentColor" stroke-width="9"/><path d="M78.90 35.68A32 32 0 1 1 49.10 35.68" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><circle cx="94.43" cy="54.11" r="10.5" fill="currentColor"/><circle cx="82.81" cy="89.89" r="10.5" fill="currentColor"/><circle cx="45.19" cy="89.89" r="10.5" fill="currentColor"/><circle cx="33.57" cy="54.11" r="10.5" fill="currentColor"/><circle cx="64.00" cy="32.00" r="10.5" fill="#f0642a"/></svg><span>kolbasa <small>/ changelog</small></span></a>
-  <div class="links"><a href="index.html">kolbasa</a><a href="butcher.html">Butcher</a><a class="gh" href="https://github.com/vgv/kolbasa/blob/main/CHANGELOG.md"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.870 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a></div>
+  <div class="links"><a href="index.html">kolbasa</a><a href="docs/architecture.html">Docs</a><a href="butcher.html">Butcher</a><a class="gh" href="https://github.com/vgv/kolbasa/blob/main/CHANGELOG.md"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.870 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a></div>
 </div></nav>
 
 <header class="hero band" id="top"><div class="wrap top">
@@ -139,6 +147,7 @@ footer a{text-decoration:none}footer a:hover{color:var(--ink)}footer .end{flex-b
 
 <footer><div class="wrap">
   <a href="index.html">kolbasa</a>
+  <a href="docs/architecture.html">Docs</a>
   <a href="butcher.html">Butcher</a>
   <a href="https://github.com/vgv/kolbasa">GitHub</a>
   <a href="https://central.sonatype.com/artifact/io.github.vgv/kolbasa">Maven Central</a>
@@ -150,6 +159,39 @@ footer a{text-decoration:none}footer a:hover{color:var(--ink)}footer .end{flex-b
 /* b breaking · s schema · a added · c changed · f fixed. `x` marks code. */
 /* REL:BEGIN */
 const REL = [
+ {v:"0.243.0", h:"The `mod` filter condition.", i:[
+  ["a", "The `mod` filter condition for integer meta-fields: `USER_ID mod 10 eq 3` receives only the messages where `mod(user_id, 10) = 3`, for example to split a queue between several consumers. From Java, use `Filter.mod(USER_ID, 10, 3)`."]
+ ]},
+ {v:"0.242.0", h:"Commands to set up a cluster. `ClusterAdmin` takes the nodes by id. `butcher` takes the config with `-c`.", i:[
+  ["b", "`ClusterAdmin` takes the nodes by id: `Map<NodeId, DataSource>` instead of a list. Every method checks that each node has the id it is listed under. A node without an id throws `NodesNotInitializedException`, a node with another id throws `NodeIdMismatchException`. To give the new nodes their ids, call `initCluster()` or `initNodes()`:\n```kotlin\nval admin = ClusterAdmin(mapOf(NodeId(\"node-01\") to node01, NodeId(\"node-02\") to node02))\nadmin.initCluster()\n```"],
+  ["b", "`ClusterAdminHelpers` is removed. Every `ClusterAdmin` method first checks that all nodes can be reached, and throws `NodesUnreachableException` if not. `initNodes()` gives the new nodes their ids."],
+  ["b", "`ClusterAdmin.createOrRepairShardMap()` is replaced by two methods: `initShards()` creates the shard map, and `syncShards()` brings its copies up to date."],
+  ["b", "Renamed `ClusterAdmin` methods: `planNodesDrain` is now `planDrainNodes`, `findOrphanTables` is now `checkOrphanTables`, `rebalance` is now `rebalanceCluster`."],
+  ["b", "`NodeIdMismatchException.nodesWithoutId` is now `nodesWithEmptyTable`."],
+  ["b", "`butcher`: the config file goes before the command, with `-c` or `--config`: `butcher -c cluster.conf check-cluster`. Before, it came after the command."],
+  ["b", "`butcher`: commands don't give a new node its id anymore. Run `init-cluster` or `init-nodes` first: the other commands refuse a node without an id."],
+  ["b", "`butcher`: `create-or-repair-shard-map` is replaced by `init-shards`, which creates the shard map, and `sync-shards`, which brings its copies up to date."],
+  ["b", "`butcher`: the `find-orphans` check of `check-cluster` is now `orphan-tables`."],
+  ["b", "`butcher`: `check-cluster` exits with code 2 when a check finds something. Before, it exited with 0."],
+  ["a", "`ClusterAdmin.initCluster()` sets up a cluster, or brings it up to date: it gives the new nodes their ids and creates the shard map. `planInitCluster()` shows what it would do, and names the nodes that already hold messages. The steps are methods too: `initNodes()` and `initShards()`, each with its plan, and `syncShards()`."],
+  ["a", "`ClusterAdmin.checkCluster()` runs all the checks, or only the `ClusterCheck`s you pass. `CheckResult` tells which checks found something."],
+  ["a", "`butcher`: the `init-cluster`, `init-nodes`, `init-shards` and `sync-shards` commands. `--help` groups the commands in five sections."],
+  ["c", "A shard that has no row on any node, for example in a new cluster, gets a node so that the shards are spread evenly over the nodes. Before, the node was random."],
+  ["c", "`ClusterAdmin.checkCluster()` and `butcher check-cluster` throw `ShardsNotInitializedException` when no node has a shard map: there is nothing to check yet."],
+  ["f", "A new node could get the bucket of a removed node while that node's messages were still in the cluster. Then message ids could repeat, and a later shard move could lose messages. Now a new node never gets a bucket that messages still have ids from."]
+ ]},
+ {v:"0.241.0", h:"A copy of the shard map on every node. Upgrade to 0.240.0 first.", i:[
+  ["b", "Upgrade to 0.240.0 first, then to this release. 0.240.0 adds the `revision` column to `q__shard`, and this release doesn't. Without the column, every topology update fails with `Can't read or update q__shard on node …`."],
+  ["b", "`NodeId` is no longer a data class, so `copy()` and destructuring are gone. Write `NodeId(newId)` and `nodeId.id` instead."],
+  ["s", "Every node of a cluster keeps its own copy of the shard map in `q__shard`, and for every shard the row with the newest `revision` wins. The next topology update creates `q__shard` on the nodes that have none and copies the rows there. Nothing is needed from you."],
+  ["a", "`ClusterAdmin.checkShardMap()` returns a `ShardMapResult`: how the copies of the shard map differ, the shards that have no row on any node, rows of shards that don't exist, and owners that are not in the node list. `CheckResult` has it as `shardMap`."],
+  ["a", "`ClusterAdmin.createOrRepairShardMap()` creates the shard map of a new cluster, or brings its copies up to date, as an application does on every topology update."],
+  ["a", "`butcher`: the `shard-map` check of `check-cluster`, and the `create-or-repair-shard-map` command."],
+  ["c", "A topology update reads the rows of a node's shard map only when their md5 differs from the map the application already has."],
+  ["c", "A topology update that fails only at its last step, writing rows to a node's copy of the shard map, keeps the new topology in use. The error still goes to the `TopologyUpdateErrorHandler` as `UpdateFailed`, and the next update tries that node again."],
+  ["c", "A shard that has no row on any node gets a random node with the oldest revision, `1970-01-01 00:00:00+00`, so a real row that turns up later on any node wins over it. Before, a missing shard got the time of the update."],
+  ["c", "`prepareMigration`, `moveData`, `finalizeMigration`, `rebalanceCluster` and `drainNodes` throw `ClusterOperationException.IncompleteShardMapException` when a node has no `q__shard` or a shard has no row on any node. `butcher` refuses before it asks."]
+ ]},
  {v:"0.240.0", h:"The first version of this changelog, nothing that changes kolbasa.", i:[]},
  {v:"0.239.0", h:"Shard map revisions and a safer shard map lookup.", i:[
   ["s", "The cluster shard map, `q__shard`, gets a `revision` column and a `q__shard_set_revision` trigger that sets it on every change. The next topology update adds both to an existing table, and its rows get the revision `1970-01-01 00:00:00+00`. Nothing is needed from you."],
@@ -172,7 +214,7 @@ const REL = [
  ]},
  {v:"0.235.0", h:"Spring Boot 4 starter.", i:[
   ["a", "Spring Boot 4 starter, `io.github.vgv:kolbasa-spring-boot-4-starter`, for Spring Boot 4.0.0 or newer. Declare a `KolbasaStandaloneSettings` bean for queues in the application's own database, or a `KolbasaClusterSettings` bean for a cluster. The starter then creates the schema and the `Producer`, `Consumer`, `Mutator` and `Inspector` beans, and starts and stops your `QueueWorker` beans."],
-  ["a", "New docs page: [Spring Boot](https://github.com/vgv/kolbasa/blob/main/docs/Spring%20Boot.md)."],
+  ["a", "New docs page: [Spring Boot](docs/spring-boot.html)."],
   ["a", "`Queue.withName()` and `Queue.withOptions()`: a copy of a queue with another name or other options."],
   ["f", "With Gradle, an application on Kotlin 2.1 couldn't compile with kolbasa. The POMs declared `kotlin-stdlib` 2.3.21, the version of our compiler, Gradle raised the application's standard library to it, and a Kotlin 2.1 compiler can't read it. Now `kolbasa` and `kolbasa-opentelemetry` declare `kotlin-stdlib` 2.1.0, the oldest Kotlin they support."]
  ]},
@@ -187,7 +229,7 @@ const REL = [
   ["b", "`PrometheusConfig` (package `kolbasa.telemetry.prometheus`) is replaced by `MetricsConfig` (package `kolbasa.telemetry.metrics`). `MetricsConfig.Config` takes a Micrometer `MeterRegistry` and has no default. Metrics need Micrometer 1.13.15 or newer: kolbasa doesn't bring it. To keep Prometheus, add `io.micrometer:micrometer-registry-prometheus` and pass its registry:\n```kotlin\nval registry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)\nKolbasa.metricsConfig = MetricsConfig.Config(registry)\n```"],
   ["b", "`Kolbasa.prometheusConfig` is renamed to `metricsConfig`, and so is `prometheusConfig` in `ProducerOptions`, `ConsumerOptions`, `MutatorOptions` and their builders. `SweepHelper.sweep(connection, queue, limit, prometheusConfig)` takes a `MetricsConfig` now."],
   ["b", "In Prometheus, `kolbasa_queue_size` is now `kolbasa_queue_size_bytes`. Update your dashboards and alerts. The other names stay the same, and every duration gets one more series, `_max`."],
-  ["a", "New docs page: [Metrics](https://github.com/vgv/kolbasa/blob/main/docs/Metrics.md). It replaces `Prometheus metrics.md`."],
+  ["a", "New docs page: [Metrics](docs/metrics.html). It replaces `Prometheus metrics.md`."],
   ["f", "A producer or consumer that was no longer used stayed in a static SQL cache of up to 1000 entries, with its options and the metrics registry in them. Now each producer and consumer has its own cache, which goes away with it."]
  ]},
  {v:"0.231.0", h:"The shard strategy is set per `ClusterProducer`. `ProducerOptions.shard` removed.", i:[
@@ -208,7 +250,7 @@ const REL = [
   ["b", "`PrometheusConfig.Config.preciseStringSize` is removed. Drop the argument."],
   ["a", "`prometheusConfig` in `ProducerOptions`, `ConsumerOptions` and `MutatorOptions`: metrics for one producer, consumer or mutator instead of the global `Kolbasa.prometheusConfig`. `PrometheusConfig.None` switches them off for that one."],
   ["a", "`SweepHelper.sweep(connection, queue, limit, prometheusConfig)`: a sweep with its own metrics."],
-  ["a", "New docs pages: [Prometheus metrics](https://github.com/vgv/kolbasa/blob/main/docs/Prometheus%20metrics.md) and [SQL dump](https://github.com/vgv/kolbasa/blob/main/docs/SQL%20dump.md)."],
+  ["a", "New docs pages: [Prometheus metrics](https://github.com/vgv/kolbasa/blob/main/docs/Prometheus%20metrics.md) and [SQL dump](docs/sql-dump.html)."],
   ["c", "`Kolbasa.prometheusConfig` is read on every call and every sweep, so a change takes effect on the next call. Before, it had to be set before any other use of kolbasa, and later changes did nothing."],
   ["c", "Several `PrometheusConfig.Config` objects over one registry share the same metrics. Before, the second one failed with `duplicate metric name`."],
   ["c", "`kolbasa_producer_send_bytes` and `kolbasa_consumer_receive_bytes` count strings in UTF-8 bytes, as `preciseStringSize = true` did. Before, the default counted characters, so with non-ASCII data the values grow."],
@@ -283,8 +325,8 @@ const KIND = {b:['breaking','Breaking'], s:['schema','Schema'], a:['added','Adde
 const ORDER = 'bsacf';
 REL.forEach(r => r.i.sort((x, y) => ORDER.indexOf(x[0]) - ORDER.indexOf(y[0])));
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-/* Text with `code` and [links](https://…); an entry may also hold fenced code blocks, on lines of their own. */
-const inline = s => esc(s.trim()).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, '<a href="$2">$1</a>');
+/* Text with `code` and [links](https://… or docs/….html); an entry may also hold fenced code blocks, on lines of their own. */
+const inline = s => esc(s.trim()).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\[([^\]]+)\]\(((?:https:\/\/|docs\/)[^)\s]+)\)/g, '<a href="$2">$1</a>');
 const fmt = (s, q) => {
   let h = s.split(/(```[\s\S]*?\n```)/).map(part => {
     const m = part.match(/^```(\w*)\n([\s\S]*)\n```$/);

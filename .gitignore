@@ -16,3 +16,9 @@ local/
 
 # OSX
 .DS_Store
+
+# The documentation pages of the site, built from docs/*.md by .github/scripts/docs-to-site.py
+site/docs/
+
+# Python virtual environment for the site build scripts, see docs/README.md
+.venv/

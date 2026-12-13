@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 290" role="img" aria-label="Message lifecycle: send() puts a message in SCHEDULED; it becomes READY when its delay expires; receive() moves it to IN_FLIGHT; delete() completes it. On a timeout it goes to RETRY, and receive() takes it to IN_FLIGHT again; with no attempts left it goes to DEAD.">
+<circle class="dw-head" cx="12" cy="120.0" r="6"/>
+<path class="dw-arrow " d="M20,120.0 L70,120"/>
+<polygon class="dw-head " points="78,120.0 68,125.0 68,115.0"/>
+<text class="dw-label" x="48" y="108.0" text-anchor="middle">send()</text>
+<rect class="dw-box " x="80" y="95" width="130" height="50" rx="10"/>
+<text class="dw-name sched" x="145" y="126.0" text-anchor="middle">SCHEDULED</text>
+<path class="dw-arrow " d="M210,120.0 L270,120"/>
+<polygon class="dw-head " points="278,120.0 268,125.0 268,115.0"/>
+<text class="dw-label" x="244" y="108.0" text-anchor="middle">delay</text>
+<text class="dw-label" x="244" y="144.0" text-anchor="middle">expired</text>
+<rect class="dw-box " x="280" y="95" width="130" height="50" rx="10"/>
+<text class="dw-name" x="345" y="126.0" text-anchor="middle">READY</text>
+<path class="dw-arrow " d="M410,120.0 L490,120"/>
+<polygon class="dw-head " points="498,120.0 488,125.0 488,115.0"/>
+<text class="dw-label" x="454" y="108.0" text-anchor="middle">receive()</text>
+<rect class="dw-box flight" x="500" y="95" width="130" height="50" rx="10"/>
+<text class="dw-name flight" x="565" y="126.0" text-anchor="middle">IN_FLIGHT</text>
+<path class="dw-arrow ok" d="M630,120.0 L710,120"/>
+<polygon class="dw-head ok" points="718,120.0 708,125.0 708,115.0"/>
+<text class="dw-label ok" x="674" y="108.0" text-anchor="middle">delete()</text>
+<rect class="dw-box done" x="720" y="95" width="130" height="50" rx="10"/>
+<text class="dw-name done" x="785" y="126.0" text-anchor="middle">COMPLETED</text>
+<rect class="dw-box dead" x="720" y="5" width="130" height="50" rx="10"/>
+<text class="dw-name dead" x="785" y="36" text-anchor="middle">DEAD</text>
+<path class="dw-arrow bad" d="M600,95 L600,40 Q600,30 610,30 L710,30"/>
+<polygon class="dw-head bad" points="718,30 708,35 708,25"/>
+<text class="dw-label bad" x="612" y="70" text-anchor="start">no attempts left</text>
+<rect class="dw-box dead" x="500" y="225" width="130" height="50" rx="10"/>
+<text class="dw-name dead" x="565" y="256" text-anchor="middle">RETRY</text>
+<path class="dw-arrow bad" d="M600,145 L600,215"/>
+<polygon class="dw-head bad" points="600,223 595,213 605,213"/>
+<text class="dw-label bad" x="612" y="192" text-anchor="start">timeout,</text>
+<text class="dw-label bad" x="612" y="210" text-anchor="start">attempts left</text>
+<path class="dw-arrow " d="M530,225 L530,155"/>
+<polygon class="dw-head " points="530,147 535,157 525,157"/>
+<text class="dw-label" x="518" y="192" text-anchor="end">receive()</text>
+</svg>
