@@ -59,9 +59,9 @@ a:focus-visible,button:focus-visible{outline:3px solid #8f8f8f;outline-offset:2p
 .lead{font-size:clamp(17px,1.6vw,20px);color:var(--bandmute);max-width:62ch;margin-top:18px}
 .cta{display:flex;gap:12px;flex-wrap:wrap}
 .facts{display:flex;flex-wrap:wrap;gap:6px 18px;color:var(--bandmute);font-size:15px;margin-top:16px}.facts b{color:#fff;font-weight:600}
-.term{margin-top:clamp(28px,4vw,44px);background:var(--term);color:var(--termink);border-radius:14px;border:1px solid #24344c;overflow:hidden;box-shadow:0 24px 60px -30px rgba(0,0,0,.6)}
-.termbar{display:flex;align-items:center;gap:14px;padding:12px 18px;border-bottom:1px solid #262626;font-size:14px;flex-wrap:wrap}
-.dots{display:flex;gap:6px}.dots i{width:11px;height:11px;border-radius:50%;background:#333;display:block}
+.term{margin-top:clamp(28px,4vw,44px);background:#0a1322;color:var(--termink);border-radius:14px;border:1px solid #24344c;overflow:hidden;box-shadow:0 24px 60px -30px rgba(0,0,0,.6)}
+.termbar{display:flex;align-items:center;gap:14px;padding:12px 18px;border-bottom:1px solid #1a2638;font-size:14px;flex-wrap:wrap}
+.dots{display:flex;gap:6px}.dots i{width:11px;height:11px;border-radius:50%;background:#24344c;display:block}
 .termbar .q{color:#a3a3a3}.termbar .q b{color:#fff;font-weight:600}
 .live{margin-left:auto;display:flex;align-items:center;gap:8px;color:#a3a3a3;background:none;border:0;font:inherit;cursor:pointer;min-height:32px}
 .live i{width:8px;height:8px;border-radius:50%;background:#4cc38a;display:block}
@@ -71,22 +71,22 @@ a:focus-visible,button:focus-visible{outline:3px solid #8f8f8f;outline-offset:2p
 .nid{font:600 14px "JetBrains Mono",monospace;color:#e5e5e5}.nid span{display:block;font-weight:400;font-size:13px;color:#8f8f8f}
 .node.new .nid{color:#ffab8f}
 .cells{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:3px}
-.c{aspect-ratio:1;border-radius:3px;background:#1c1c1c}
-.c.own{background:#5a5a5a}
+.c{aspect-ratio:1;border-radius:3px;background:#14203a}
+.c.own{background:#4b5b74}
 .c.mig{background:transparent;box-shadow:inset 0 0 0 2px var(--brand)}
 .c.in{background:transparent;box-shadow:inset 0 0 0 2px #7a3a22}
 .c.got{background:var(--brand);animation:pop .9s ease-out}
 @keyframes pop{from{transform:scale(.4)}to{transform:none}}
 .phase{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;margin-top:8px}
-.phase span{position:relative;display:block;text-align:center;font:600 13px "JetBrains Mono",monospace;padding:7px 4px;border-radius:6px;color:#8f8f8f;background:#1a1a1a;box-shadow:inset 0 0 0 1px #2e2e2e;overflow:hidden}
+.phase span{position:relative;display:block;text-align:center;font:600 13px "JetBrains Mono",monospace;padding:7px 4px;border-radius:6px;color:#8f8f8f;background:#121d30;box-shadow:inset 0 0 0 1px #24344c;overflow:hidden}
 .phase span i{position:absolute;inset:0;display:grid;place-items:center;font-style:normal;background:var(--brand);color:#0a0a0a;clip-path:inset(0 100% 0 0)}
-.log{border-left:1px solid #262626;padding:14px 18px 16px;font-size:14px}
+.log{border-left:1px solid #1a2638;padding:14px 18px 16px;font-size:14px}
 .log .k{color:#737373}
 .log ol{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:12px;height:236px;overflow:hidden;align-content:start}
 .log li{opacity:.4;transition:opacity .4s}.log li:first-child{opacity:1}
 .log code{display:block;font:600 13px "JetBrains Mono",monospace;margin-bottom:2px;color:#ffab8f}
 .log li.ok code{color:#7fe0b0}.log span{color:#d4d4d4}
-.legend{display:flex;flex-wrap:wrap;gap:6px 18px;color:#a3a3a3;font-size:13px;padding:12px 20px;border-top:1px solid #262626}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;color:#a3a3a3;font-size:13px;padding:12px 20px;border-top:1px solid #1a2638}
 .legend i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px}
 .note{color:var(--bandmute);font-size:14px;margin-top:12px}
 .sub{color:var(--mute);font-size:18px;max-width:64ch;margin-top:14px}
@@ -131,7 +131,7 @@ table.cmd code{display:inline-block;margin:0 6px 4px 0;padding:1px 7px;border-ra
 footer{padding:32px max(5vw,16px);font-size:15px;color:var(--mute);border-top:1px solid var(--line)}
 footer .wrap{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}
 footer a{text-decoration:none}footer a:hover{color:var(--ink)}footer .end{flex-basis:100%;margin-top:6px;padding-top:16px;border-top:1px solid var(--line)}
-@media(max-width:900px){.hero .top,.grid2{grid-template-columns:minmax(0,1fr)}.life{grid-template-columns:minmax(0,1fr)}.termbody{grid-template-columns:minmax(0,1fr)}.log{border-left:0;border-top:1px solid #262626}.log ol{height:150px}.log li:nth-child(n+3){display:none}}
+@media(max-width:900px){.hero .top,.grid2{grid-template-columns:minmax(0,1fr)}.life{grid-template-columns:minmax(0,1fr)}.termbody{grid-template-columns:minmax(0,1fr)}.log{border-left:0;border-top:1px solid #1a2638}.log ol{height:150px}.log li:nth-child(n+3){display:none}}
 @media(max-width:700px){table.cmd thead{display:none}table.cmd tr{display:grid;padding:12px 0;border-bottom:1px solid var(--line)}table.cmd td{border:0;padding:3px 0;width:auto!important;white-space:normal!important}}
 @media(max-width:600px){.links{display:none}footer .end{margin-left:0}.node{grid-template-columns:minmax(0,1fr);gap:6px}.nid span{display:inline;margin-left:8px}.cells{gap:2px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.c.got{animation:none}}
@@ -164,7 +164,7 @@ footer a{text-decoration:none}footer a:hover{color:var(--ink)}footer .end{flex-b
         <div class="phase" id="phase" aria-label="Migration step"><span data-p="prepare">prepare<i aria-hidden="true">prepare</i></span><span data-p="move">move<i aria-hidden="true">move</i></span><span data-p="finalize">finalize<i aria-hidden="true">finalize</i></span></div>
       </div>
     </div>
-    <div class="legend"><span><i style="background:#5a5a5a"></i>owned</span><span><i style="box-shadow:inset 0 0 0 2px #f0642a"></i>migrating out</span><span><i style="box-shadow:inset 0 0 0 2px #7a3a22"></i>incoming</span><span><i style="background:#f0642a"></i>moved this run</span><span>one square = 16 shards</span></div>
+    <div class="legend"><span><i style="background:#4b5b74"></i>owned</span><span><i style="box-shadow:inset 0 0 0 2px #f0642a"></i>migrating out</span><span><i style="box-shadow:inset 0 0 0 2px #7a3a22"></i>incoming</span><span><i style="background:#f0642a"></i>moved this run</span><span>one square = 16 shards</span></div>
   </div>
   <p class="note">A simulation: node-04 has just joined with <code>init-cluster</code>, and <code>rebalance-cluster</code> evens the shards out, 64 per round.</p>
 </div></header>
