@@ -5,6 +5,7 @@
  */
 
 import { readFileSync } from 'node:fs';
+import { posix } from 'node:path';
 import { parse } from 'yaml';
 
 export const REPO = 'https://github.com/vgv/kolbasa';
@@ -15,9 +16,14 @@ export class NavError extends Error {}
  * A doc page: a .md file of docs/ and the address it gets on the site.
  */
 export interface DocItem {
+  // Relative to docs/: "Architecture.md", or "../README.md" for a file elsewhere in the repository
   file: string;
   slug: string;
   title: string;
+  // The heading of the page, in place of the doc's own "# Title"
+  heading?: string;
+  // The h2 sections of the doc the page leaves out, by their heading
+  skip: string[];
 }
 
 /**
@@ -44,10 +50,17 @@ export function isDoc(item: NavItem): item is DocItem {
 }
 
 /**
- * A file name without its extension: "Message IDs.md" becomes "Message IDs".
+ * A file name without its directory and extension: "Message IDs.md" becomes "Message IDs".
  */
 function stem(file: string): string {
-  return file.replace(/\.[^.]*$/, '');
+  return posix.basename(file).replace(/\.[^.]*$/, '');
+}
+
+/**
+ * Where the .md file of a doc is in the repository: "docs/Architecture.md", "README.md".
+ */
+export function repoPath(file: string): string {
+  return posix.normalize(posix.join('docs', file));
 }
 
 /**
@@ -66,21 +79,30 @@ export function load(navFile: string): NavGroup[] {
   const groups: NavGroup[] = [];
   const slugs = new Map<string, string>();
   for (const raw of data.groups ?? []) {
-    const group = (raw ?? {}) as { name?: string; pages?: Record<string, string>[] };
+    const group = (raw ?? {}) as { name?: string; pages?: Record<string, string | string[]>[] };
     const name = group.name;
     if (!name) throw new NavError(`${navFile}: a group without a name`);
     const items: NavItem[] = [];
     for (const entry of group.pages ?? []) {
-      if (entry.file !== undefined) {
-        const file = entry.file;
-        const slug = entry.slug || defaultSlug(file);
+      const text = (key: string): string | undefined => {
+        const value = entry[key];
+        if (value === undefined || typeof value === 'string') return value;
+        throw new NavError(`${navFile}: "${key}" of an entry in "${name}" is a list, not a text`);
+      };
+      const file = text('file');
+      const href = text('href');
+      if (file !== undefined) {
+        const slug = text('slug') || defaultSlug(file);
         const other = slugs.get(slug);
         if (other !== undefined) throw new NavError(`${navFile}: ${file} and ${other} have the same slug "${slug}"`);
         slugs.set(slug, file);
-        items.push({ file, slug, title: entry.title || stem(file) });
-      } else if (entry.href !== undefined) {
-        if (!entry.title) throw new NavError(`${navFile}: the link to ${entry.href} has no title`);
-        items.push({ href: entry.href, title: entry.title });
+        const skip = entry.skip ?? [];
+        if (!Array.isArray(skip)) throw new NavError(`${navFile}: "skip" of ${file} is not a list`);
+        items.push({ file, slug, title: text('title') || stem(file), heading: text('heading'), skip });
+      } else if (href !== undefined) {
+        const title = text('title');
+        if (!title) throw new NavError(`${navFile}: the link to ${href} has no title`);
+        items.push({ href, title });
       } else {
         throw new NavError(`${navFile}: an entry in "${name}" has neither file nor href`);
       }
@@ -100,8 +122,8 @@ export function pages(groups: NavGroup[]): Page[] {
 }
 
 /**
- * The doc pages by the name of their .md file.
+ * The doc pages by where their .md file is in the repository: "docs/Architecture.md", "README.md".
  */
-export function pageByFile(groups: NavGroup[]): Map<string, Page> {
-  return new Map(pages(groups).map(page => [page.file, page]));
+export function pageByPath(groups: NavGroup[]): Map<string, Page> {
+  return new Map(pages(groups).map(page => [repoPath(page.file), page]));
 }
