@@ -99,10 +99,12 @@ jobs:
         env:
           BASE_URL: ${{ steps.site.outputs.base_url }}
         run: |
-          for page in index butcher changelog; do
+          for page in index:og butcher:og-butcher changelog:og; do
+            image=${page#*:}
+            page=${page%%:*}
             sed -i -E "s#<meta property=\"og:(url|image)\" content=\"([^\":]+)\">#<meta property=\"og:\1\" content=\"${BASE_URL}/\2\">#" "site/${page}.html"
             grep -q "<meta property=\"og:url\" content=\"${BASE_URL}/${page}.html\">" "site/${page}.html"
-            grep -q "<meta property=\"og:image\" content=\"${BASE_URL}/og.png\">" "site/${page}.html"
+            grep -q "<meta property=\"og:image\" content=\"${BASE_URL}/${image}.png\">" "site/${page}.html"
           done
 
       # Last, as it checks the links of every page of the site, the ones above included. A pull request is built
