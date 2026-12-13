@@ -602,7 +602,12 @@ def build_markdown():
         content = tokens[idx].content
         if content in STATES:
             return f'<span class="st {STATES[content]}">{content}</span>'
-        return f'<code>{esc(content)}</code>'
+        # A long name, kolbasa_queue_message_age_seconds, may break after a dot or an underscore, so a table column of
+        # them doesn't squeeze the others; a short one stays whole. <wbr> copies as nothing
+        text = esc(content)
+        if len(content) > 20:
+            text = re.sub(r'([._])(?=.)', r'\1<wbr>', text)
+        return f'<code>{text}</code>'
 
     def heading_open(self, tokens, idx, options, env):
         token = tokens[idx]
