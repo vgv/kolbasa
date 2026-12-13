@@ -90,8 +90,10 @@ Then, from the same directory:
 bun run build                     # the changelog page, then the docs pages and the check of every link
 bun run docs -- --lenient         # the docs pages only, the way a deploy builds them: problems are warnings
 bun run typecheck                 # after a change to a script
-bunx serve ../../site             # or any static server; then open http://localhost:3000/docs/architecture.html
+bun run serve                     # serves site/; open http://localhost:8000/
 ```
+
+With [mise](https://mise.jdx.dev), `mise exec bun@1.4.5 -- bun run build` runs the same without installing Bun.
 
 To change how a docs page looks, edit `.github/scripts/docs-page.html`; the pages of `site/` itself need no build.
 After a change to a hand-drawn diagram, `bun run diagrams` draws them again.

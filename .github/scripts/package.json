@@ -9,6 +9,7 @@
     "docs": "bun docs-to-site.ts",
     "diagrams": "bun draw-diagrams.ts",
     "build": "bun changelog-to-site.ts && bun docs-to-site.ts",
+    "serve": "bun serve.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
