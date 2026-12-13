@@ -29,7 +29,7 @@
 --line:light-dark(#e5e5e5,#262626);--soft:light-dark(#f5f5f5,#141414);
 --band:#0f1b2d;--bandink:#ffffff;--bandmute:#b8c2d1;
 --acc:light-dark(#d93036,#ff6166);--ok:light-dark(#1f8a5b,#4cc38a);--other:#8f8f8f;--brand:#f0642a;
---code:light-dark(#f5f5f5,#141414);--term:#111111;--termink:#e5e5e5}
+--code:light-dark(#f5f5f5,#141414);--tk-k:light-dark(#2f4a9e,#8fa8f0);--tk-s:light-dark(#2b7a4b,#7cc79a);--tk-t:light-dark(#0e6f7a,#6cc4cf);--tk-f:light-dark(#7246b8,#c3a4f0);--tk-n:light-dark(#8a5a00,#e0b45e);--tk-p:light-dark(#3d5470,#a9bdd6);--tk-c:light-dark(#6b6b6b,#8c8c8c);--term:#111111;--termink:#e5e5e5}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html{scroll-padding-top:72px;scroll-behavior:smooth}
@@ -109,7 +109,7 @@ table.q tr.hot td{background:rgba(255,255,255,.07);transition:background .6s}
 ::selection{background:color-mix(in srgb,var(--brand) 30%,transparent)}
 pre{margin:0;padding:18px 20px;font-size:14px;line-height:1.65;overflow-x:auto;tab-size:4}
 .copy{background:none;border:1px solid var(--line);color:var(--mute);border-radius:7px;min-height:36px;padding:0 12px;font:500 13px Onest,sans-serif;cursor:pointer}
-.tk-k,.tk-a{font-weight:600}.tk-s{color:var(--mute)}.tk-c{color:var(--mute);font-style:italic}
+.tk-k{color:var(--tk-k);font-weight:600}.tk-a{color:var(--tk-n);font-weight:600}.tk-s{color:var(--tk-s)}.tk-c{color:var(--tk-c);font-style:italic}.tk-n{color:var(--tk-n)}.tk-t{color:var(--tk-t)}.tk-f{color:var(--tk-f)}.tk-p{color:var(--tk-p)}
 .alt{background:var(--soft)}
 .steps{list-style:none;margin:40px 0 0;padding:0;display:grid;gap:32px}
 .steps>li,.nospring{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:clamp(20px,3vw,48px);align-items:start}
@@ -188,7 +188,7 @@ pre{margin:0;padding:18px 20px;font-size:14px;line-height:1.65;overflow-x:auto;t
 .opt{color:var(--mute);font-size:16px;margin-top:16px}
 .opt a{color:var(--ink);text-decoration-color:var(--brand);text-underline-offset:3px}
 .cmd{margin-top:24px;display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap}
-.cmd pre{background:var(--term);color:var(--termink);border-radius:10px;padding:14px 18px;flex:1 1 320px}
+.cmd pre{color-scheme:dark;background:var(--term);color:var(--termink);border-radius:10px;padding:14px 18px;flex:1 1 320px}
 .close{background:var(--band);color:#fff;border-top:1px solid light-dark(transparent,#1e2d44)}
 .close .wrap{display:flex;align-items:center;justify-content:space-between;gap:24px;flex-wrap:wrap}
 .close p{color:var(--bandmute);margin-top:10px}
@@ -501,14 +501,14 @@ new QueueWorker(QueuePipe.asIs(source, europe, options)).start();`}},
 };
 
 const esc = s => s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const RX = /("(?:[^"\\]|\\.)*")|(\/\/.*)|(@\w+)|\b(val|var|fun|new|return|if|null|true|false)\b|\b(\d+)\b|\b([A-Z]\w*)\b/g;
+const RX = /("(?:[^"\\]|\\.)*")|(\/\/.*)|(@\w+)|\b(val|var|fun|new|return|if|else|null|true|false|class|object|private|final|void|for|in|is|this|override|static|public)\b|\b(\d+(?:\.\d+)?)\b|(?<=[(,]\s*)([a-z]\w*)(?=\s*=(?!=))|\b([A-Z]\w*)\b|\b([a-z_]\w*)(?=\s*\()|(?<=\.)([a-z_]\w*)\b/g;
 const hl = (src, plain) => {
   if (plain) return esc(src);
   let out = '', last = 0, m;
   RX.lastIndex = 0;
   while ((m = RX.exec(src))) {
     out += esc(src.slice(last, m.index));
-    const cls = m[1] ? 's' : m[2] ? 'c' : m[3] ? 'a' : m[4] ? 'k' : m[5] ? 'n' : 't';
+    const cls = m[1] ? 's' : m[2] ? 'c' : m[3] ? 'a' : m[4] ? 'k' : m[5] ? 'n' : m[6] ? 'p' : m[7] ? 't' : m[8] ? 'f' : 'p';
     out += `<span class="tk-${cls}">${esc(m[0])}</span>`;
     last = RX.lastIndex;
   }
@@ -550,6 +550,11 @@ document.addEventListener('click', e => {
   if (cp) { const box = cp.closest('[data-code]'); copyText(CODE[box.dataset.code].tabs[box.dataset.cur], cp); }
 });
 
+const shl = src => src.split('\n').map(line => esc(line)
+  .replace(/^(\S+)/, '<span class="tk-f">$1</span>')
+  .replace(/(\s)(-{1,2}[\w-]+)(=?)/g, '$1<span class="tk-k">$2</span>$3')
+  .replace(/(https?:\/\/\S+)/g, '<span class="tk-s">$1</span>')).join('\n');
+const cmdEl = document.getElementById('cmd'); cmdEl.innerHTML = shl(cmdEl.textContent);
 document.getElementById('cmdcopy').addEventListener('click', e => copyText(document.getElementById('cmd').textContent, e.currentTarget));
 
 /* live queue simulation: one slow step at a time; the matching stage on the right lights up */

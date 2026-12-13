@@ -139,29 +139,79 @@ def markdown_heading_ids(path):
 
 def highlight(code, lexer_name):
     """
-    Code as HTML with the token classes of the site: tk-k keywords, tk-s strings, tk-c comments, tk-a annotations,
-    tk-n numbers. Everything else stays plain, as on the landing page.
+    Code as HTML with the token classes of the site, the same as on the landing page: tk-k keywords, tk-s strings,
+    tk-c comments, tk-a annotations, tk-n numbers, tk-t types, tk-f called functions, tk-p properties and named
+    arguments. Shell gets its own: the command, its flags, the addresses.
     """
+    if lexer_name == 'bash':
+        return shell(code)
     try:
         lexer = get_lexer_by_name(lexer_name, stripnl=False, ensurenl=False)
     except ClassNotFound:
         return esc(code)
+    tokens = list(lexer.get_tokens(code))
+
+    def neighbor(i, step):
+        """
+        The value of the nearest token before or after i that isn't whitespace.
+        """
+        i += step
+        while 0 <= i < len(tokens) and not tokens[i][1].strip():
+            i += step
+        return tokens[i][1] if 0 <= i < len(tokens) else ''
+
     out = []
-    for ttype, value in lexer.get_tokens(code):
+    for i, (ttype, value) in enumerate(tokens):
+        cls = None
         if ttype in Token.Comment:
             cls = 'c'
         elif ttype in Token.Literal.String:
             cls = 's'
         elif ttype in Token.Name.Decorator:
             cls = 'a'
+        elif ttype in Token.Keyword.Type or ttype in Token.Name.Class or ttype in Token.Name.Builtin.Type:
+            cls = 't'
         elif ttype in Token.Keyword or ttype in Token.Operator.Word:
             cls = 'k'
         elif ttype in Token.Literal.Number:
             cls = 'n'
-        else:
-            cls = None
+        elif ttype in Token.Name.Function:
+            cls = 'f'
+        elif ttype in Token.Name.Tag:
+            # A key in YAML, an element in XML
+            cls = 'p' if lexer_name == 'yaml' else 'k'
+        elif ttype in Token.Name.Attribute or ttype in Token.Name.Property:
+            cls = 'p'
+        elif ttype in Token.Name:
+            after, before = neighbor(i, 1), neighbor(i, -1)
+            if value[:1].isupper():
+                cls = 't'
+            elif after.startswith('('):
+                cls = 'f'
+            elif before.endswith('.') or (after.startswith('=') and not after.startswith('==') and before in ('(', ',')):
+                cls = 'p'
         out.append(f'<span class="tk-{cls}">{esc(value)}</span>' if cls else esc(value))
     return ''.join(out)
+
+
+def shell(code):
+    """
+    A shell session as HTML: the command of each line, its flags and the addresses in it, as on the landing page.
+    """
+    lines, continued = [], False
+    for line in code.split('\n'):
+        text = esc(line)
+        if line.strip() and not line.lstrip().startswith('#'):
+            # The line after one ending in a backslash goes on with the same command
+            if not continued:
+                text = re.sub(r'^(\s*)(\S+)', r'\1<span class="tk-f">\2</span>', text, count=1)
+            text = re.sub(r'(\s)(-{1,2}[\w-]+)', r'\1<span class="tk-k">\2</span>', text)
+            text = re.sub(r'(https?://\S+)', r'<span class="tk-s">\1</span>', text)
+        elif line.strip():
+            text = f'<span class="tk-c">{text}</span>'
+        lines.append(text)
+        continued = line.rstrip().endswith('\\')
+    return '\n'.join(lines)
 
 
 COPY_BUTTON = '<button class="copy" type="button" data-copy>Copy</button>'
