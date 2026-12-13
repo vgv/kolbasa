@@ -9,7 +9,7 @@
  */
 
 import { readFileSync, writeFileSync } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { dirname, join, normalize, resolve } from 'node:path';
 import * as sitenav from './sitenav.ts';
 
 const REPO = sitenav.REPO;
@@ -46,7 +46,8 @@ function fail(message: string): never {
 }
 
 /**
- * Points every link where the changelog page can follow it: a doc of the site's documentation becomes its page,
+ * Points every link where the changelog page can follow it: a doc of the site's documentation, README.md included,
+ * becomes its page,
  * docs/<slug>.html, any other path in the repository its page on GitHub.
  */
 function links(text: string, docs: Map<string, sitenav.Page>): string {
@@ -55,8 +56,7 @@ function links(text: string, docs: Map<string, sitenav.Page>): string {
     if (!/^https?:\/\//.test(target)) {
       const [path = '', ...rest] = target.split('#');
       const anchor = rest.join('#');
-      const file = path.replaceAll('%20', ' ');
-      const doc = dirname(file) === 'docs' ? docs.get(basename(file)) : undefined;
+      const doc = docs.get(normalize(path.replaceAll('%20', ' ')));
       target = doc ? `docs/${doc.slug}.html` + (anchor ? `#${anchor}` : '') : `${REPO}/blob/main/${target}`;
     }
     return `[${label}](${target.replaceAll(' ', '%20')})`;
@@ -188,7 +188,7 @@ function main() {
   // The docs of the site's documentation, so a link to one leads to its page; docs-nav.yml is in site/, next to the page
   let docs: Map<string, sitenav.Page>;
   try {
-    docs = sitenav.pageByFile(sitenav.load(join(dirname(page), 'docs-nav.yml')));
+    docs = sitenav.pageByPath(sitenav.load(join(dirname(page), 'docs-nav.yml')));
   } catch (e) {
     if (e instanceof sitenav.NavError) fail(e.message);
     throw e;

@@ -29,7 +29,7 @@ import { parse as parseYaml } from 'yaml';
 import { esc, highlight, LANGUAGES } from './highlight.ts';
 import * as sitenav from './sitenav.ts';
 
-const { join, dirname, basename, relative, normalize } = posix;
+const { join, dirname, relative, normalize } = posix;
 
 const REPO = sitenav.REPO;
 const DEFAULT_BASE_URL = 'https://vgv.github.io/kolbasa';
@@ -450,7 +450,8 @@ class Site {
   readonly images = new Set<string>();
   groups: sitenav.NavGroup[];
   pages: sitenav.Page[];
-  byFile: Map<string, sitenav.Page>;
+  // The doc pages by where their .md file is in the repository: docs/Architecture.md, README.md
+  byPath: Map<string, sitenav.Page>;
   readonly drawn: Map<string, Map<string, string>>;
   private readonly headingIds = new Map<string, Set<string>>();
 
@@ -460,20 +461,22 @@ class Site {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
     this.groups = sitenav.load(join(root, NAV));
     this.pages = sitenav.pages(this.groups);
-    this.byFile = sitenav.pageByFile(this.groups);
+    this.byPath = sitenav.pageByPath(this.groups);
 
     const missing = new Set(this.pages.filter(p => !isFile(join(this.docs, p.file))).map(p => p.file));
-    for (const name of missing) this.problem(`${NAV} lists ${name}, which is not in docs/`, 'the page is left out');
+    for (const name of missing) {
+      this.problem(`${NAV} lists ${name}, but there is no ${sitenav.repoPath(name)}`, 'the page is left out');
+    }
     if (missing.size) {
       this.groups = this.groups
         .map(group => ({ ...group, items: group.items.filter(item => !sitenav.isDoc(item) || !missing.has(item.file)) }))
         .filter(group => group.items.length);
       this.pages = sitenav.pages(this.groups);
-      this.byFile = sitenav.pageByFile(this.groups);
+      this.byPath = sitenav.pageByPath(this.groups);
       if (!this.pages.length) throw new BuildError(`${NAV}: none of its docs is in docs/`);
     }
     for (const name of readdirSync(this.docs).sort()) {
-      if (name.endsWith('.md') && name !== 'README.md' && !this.byFile.has(name)) {
+      if (name.endsWith('.md') && !this.byPath.has(`docs/${name}`)) {
         this.problem(`docs/${name} is not in ${NAV}: add it there, so the site shows it`, 'the doc is left out');
       }
     }
@@ -491,22 +494,22 @@ class Site {
 
   /**
    * Where a link of a doc leads on the site. A doc of docs-nav.yml becomes its page, any other file of the repository
-   * its page on GitHub. A link to a file or a heading that doesn't exist fails the build.
+   * its page on GitHub. A link to a file or a heading that doesn't exist fails the build. A relative link is read from
+   * the directory of the doc it is in, as GitHub reads it.
    */
   link(href: string, where: string): string {
     if (hasScheme(href) || href.startsWith('//') || href.startsWith('#')) return href;
     const [path, fragment] = partition(href, '#');
-    const target = normalize(join('docs', unquote(path)));
+    const target = normalize(join(dirname(where), unquote(path)));
     const full = join(this.root, target);
     const anchor = fragment ? `#${fragment}` : '';
     if (target.startsWith('..') || !existsSync(full)) {
       this.problem(`${where}: the link to "${href}" leads to ${target}, which does not exist`, 'linked on GitHub');
       return `${REPO}/blob/main/${quote(target)}${anchor}`;
     }
-    const doc = dirname(target) === 'docs' ? this.byFile.get(basename(target)) : undefined;
+    const doc = this.byPath.get(target);
     if (doc) return `${doc.slug}.html${anchor}`;
-    const name = basename(target);
-    if (dirname(target) === 'docs' && name.endsWith('.md') && name !== 'README.md') {
+    if (dirname(target) === 'docs' && target.endsWith('.md')) {
       this.problem(`${where}: the link to "${href}" leads to a doc that is not in ${NAV}`, 'linked on GitHub');
     } else if (fragment && target.endsWith('.md') && !this.markdownIds(full).has(fragment)) {
       this.problem(`${where}: ${target} has no heading "#${fragment}"`, 'linked as it is');
@@ -530,7 +533,7 @@ class Site {
     const drawn = new Map<string, Map<string, string>>();
     for (const entry of entries) {
       const { doc = '', block = '', svg = '' } = entry;
-      if (!this.byFile.has(doc)) {
+      if (!this.byPath.has(sitenav.repoPath(doc))) {
         this.problem(`${where}: "${doc}" is not a doc in ${NAV}`, 'the entry is skipped');
       } else if (!svg || !isFile(join(DRAWN_DIR, svg))) {
         this.problem(`${where}: ${svg} is not in ${relative(this.root, DRAWN_DIR)}/`, 'the block is drawn from its text');
@@ -558,7 +561,7 @@ class Site {
 
   image(src: string, where: string): string {
     if (hasScheme(src)) return src;
-    const target = normalize(join('docs', unquote(src)));
+    const target = normalize(join(dirname(where), unquote(src)));
     if (!target.startsWith('docs/') || !isFile(join(this.root, target))) {
       this.problem(`${where}: the image "${src}" is not a file in docs/`, 'left as it is');
       return src;
@@ -742,7 +745,8 @@ interface RenderedDoc {
 }
 
 function renderDoc(site: Site, md: MarkdownIt, page: sitenav.Page): RenderedDoc {
-  const where = `docs/${page.file}`;
+  // The doc's path in the repository: the name in a message, and the directory its links are read from
+  const where = sitenav.repoPath(page.file);
   const tokens = md.parse(readFileSync(join(site.docs, page.file), 'utf8'), {});
   labelStateCells(tokens);
   prepareTables(tokens);
@@ -753,23 +757,29 @@ function renderDoc(site: Site, md: MarkdownIt, page: sitenav.Page): RenderedDoc 
     if (t.type === 'heading_open') t.attrSet('id', slugger.slug(inlineText(tokens[i + 1])));
   });
 
-  // The first h1 is the title, and a paragraph right after it the lede
-  const h1 = tokens.findIndex(t => t.type === 'heading_open' && t.tag === 'h1');
+  // The first h1 is the title, and a paragraph right after it the lede. Whatever comes before it, the badges at the
+  // top of README.md, is for GitHub only
+  let h1 = tokens.findIndex(t => t.type === 'heading_open' && t.tag === 'h1');
+  if (h1 > 0) {
+    tokens.splice(0, h1);
+    h1 = 0;
+  }
   let ledeTokens: Token[] = [];
   let title: string;
   if (h1 < 0) {
     site.problem(`${where}: no "# Title" heading`, `titled "${page.title}"`);
     title = page.title;
   } else {
-    title = inlineText(tokens[h1 + 1]);
+    title = page.heading ?? inlineText(tokens[h1 + 1]);
     tokens.splice(h1, 3);
     if (tokens[h1]?.type === 'paragraph_open') ledeTokens = tokens.splice(h1, 3);
   }
 
-  // The doc's own table of contents: the page has one on the right
+  // The doc's own table of contents, as the page has one on the right, and the sections docs-nav.yml leaves out
+  const skip = new Set(['table of contents', ...page.skip.map(s => s.trim().toLowerCase())]);
   for (let i = 0; i < tokens.length;) {
     const t = tokens[i]!;
-    if (t.type === 'heading_open' && t.tag === 'h2' && inlineText(tokens[i + 1]).trim().toLowerCase() === 'table of contents') {
+    if (t.type === 'heading_open' && t.tag === 'h2' && skip.has(inlineText(tokens[i + 1]).trim().toLowerCase())) {
       tokens.splice(i, sectionEnd(tokens, i) - i);
     } else {
       i++;
@@ -903,7 +913,7 @@ function pageHtml(site: Site, page: sitenav.Page, doc: RenderedDoc): string {
     pager,
     side,
     side_mobile: sideMobile,
-    edit: esc(`${REPO}/blob/main/docs/${quote(page.file)}`),
+    edit: esc(`${REPO}/blob/main/${quote(sitenav.repoPath(page.file))}`),
     toc: doc.toc.length ? `<span class="k">On this page</span><ul id="toc">${tocHtml}</ul>` : '',
   });
 }

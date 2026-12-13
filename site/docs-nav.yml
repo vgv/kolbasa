@@ -1,12 +1,14 @@
 # The documentation section of the site: which docs it shows, in which groups and in which order.
 #
-# .github/scripts/docs-to-site.py builds a page for every `file` below, in this order. The sidebar, the Previous / Next
+# .github/scripts/docs-to-site.ts builds a page for every `file` below, in this order. The sidebar, the Previous / Next
 # links and the first page of the section all come from here, so a new doc is the .md file plus one line in this list.
 #
 # A page entry:
-#   file   the .md file in docs/, the only required key
-#   title  the label in the sidebar; the file name without .md by default
-#   slug   the page's address, docs/<slug>.html; the file name in lower case, spaces turned into hyphens, by default
+#   file     the .md file, relative to docs/, the only required key; ../README.md for the README
+#   title    the label in the sidebar; the file name without .md by default
+#   slug     the page's address, docs/<slug>.html; the file name in lower case, spaces turned into hyphens, by default
+#   heading  the heading of the page, in place of the doc's own "# Title"
+#   skip     the h2 sections the page leaves out, by their heading
 #
 # An entry with `href` instead of `file` is a link to another page of the site, shown in the sidebar only.
 #
@@ -15,6 +17,13 @@
 groups:
   - name: Basics
     pages:
+      # The README, as the way in: what kolbasa is, how to add it and a walk through the examples. Its list of the
+      # docs is left out, the sidebar is that list
+      - file: ../README.md
+        title: Getting started
+        slug: getting-started
+        heading: Getting started
+        skip: [Documentation]
       - file: Architecture.md
       - file: Message state transitions.md
       - file: Message IDs.md

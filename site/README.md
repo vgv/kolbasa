@@ -25,6 +25,11 @@ So don't edit the version or the releases array by hand: the next deploy overwri
 Every doc listed in [docs-nav.yml](docs-nav.yml) becomes a page, `docs/<slug>.html`, in the site's design. The docs
 themselves carry nothing for the site: they are plain GitHub Markdown, and GitHub shows them as they are.
 
+The first page is the repository's README, as "Getting started": what kolbasa is, how to add it, and a walk through
+the examples. docs-nav.yml gives it its heading and leaves out its list of the docs, which the sidebar already is;
+the badges above its `# kolbasa` are left out too. Its links are read from the root of the repository, as GitHub reads
+them, and a link to the README from a doc leads to this page.
+
 ### Adding a doc
 
 1. Write the `.md` file in `docs/`. Its first `# Heading` is the page title, and the paragraph right under it is the
