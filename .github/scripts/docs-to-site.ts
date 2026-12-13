@@ -606,11 +606,10 @@ function buildMarkdown(): MarkdownIt {
   rules.code_inline = (tokens, idx) => {
     const content = tokens[idx]!.content;
     if (content in STATES) return `<span class="st ${STATES[content]}">${content}</span>`;
-    // A long name, kolbasa_queue_message_age_seconds, may break after a dot or an underscore, so a table column of
-    // them doesn't squeeze the others; a short one stays whole. <wbr> copies as nothing
-    let text = esc(content);
-    if (content.length > 20) text = text.replace(/([._])(?=.)/g, '$1<wbr>');
-    return `<code>${text}</code>`;
+    // A short token never breaks (the CSS keeps <code> on one line). A long one, kolbasa_queue_message_age_seconds,
+    // may break after an underscore, a slash or a dot, and nowhere else. <wbr> copies as nothing
+    if (content.length <= LONG_CODE) return `<code>${esc(content)}</code>`;
+    return `<code class="long">${esc(content).replace(/([_/.])(?=.)/g, '$1<wbr>')}</code>`;
   };
 
   rules.heading_open = (tokens, idx) => {
@@ -627,7 +626,11 @@ function buildMarkdown(): MarkdownIt {
     return `${anchor}</${token.tag}>\n`;
   };
 
-  rules.table_open = () => '<div class="tbl"><table>\n';
+  // A table scrolls within its wrap rather than widen the page; one marked as cards becomes cards on a phone
+  rules.table_open = (tokens, idx) => {
+    const cards = (tokens[idx]!.meta as TableMeta | null)?.cards;
+    return `<div class="table-wrap"><table${cards ? ' class="cards"' : ''}>\n`;
+  };
   rules.table_close = () => '</table></div>\n';
   rules.blockquote_open = () => '<blockquote class="callout">\n';
   return md;
@@ -648,6 +651,77 @@ function labelStateCells(tokens: Token[]) {
     only.type = 'html_inline';
     only.content = names.map(n => `<span class="st ${STATES[n]}">${n}</span>`).join(' + ');
   });
+}
+
+// Inline code longer than this may break; shorter stays on one line
+const LONG_CODE = 24;
+// A table with this many columns, or with a cell this long, becomes cards on a phone; any other stays a table
+const CARD_COLUMNS = 4;
+const CARD_CELL = 60;
+// A first column whose cells are all this short doesn't wrap
+const SHORT_CELL = 24;
+
+interface TableMeta {
+  cards: boolean;
+}
+
+/**
+ * What a reader sees of a cell, as plain text.
+ */
+function cellText(inline: Token | undefined): string {
+  return (inline?.children ?? [])
+    .map(c => (c.type === 'html_inline' ? c.content.replace(/<[^>]+>/g, '') : c.type === 'text' || c.type === 'code_inline' ? c.content : ''))
+    .join('')
+    .trim();
+}
+
+/**
+ * Marks up the tables of a doc for the page. A table with many columns or long cells becomes cards on a phone: every
+ * cell gets its column's name in data-label, which the CSS shows above the value. A cell of nothing but inline code
+ * gets the class "code", shown as monospace text without a plate. A column of numbers is aligned right, and a first
+ * column of short names doesn't wrap.
+ */
+function prepareTables(tokens: Token[]) {
+  for (let start = 0; start < tokens.length; start++) {
+    if (tokens[start]!.type !== 'table_open') continue;
+    let end = start;
+    while (tokens[end]!.type !== 'table_close') end++;
+
+    const headers: Token[] = [];
+    const cells: { open: Token; inline: Token; col: number; text: string }[] = [];
+    let col = 0;
+    for (let i = start; i < end; i++) {
+      const t = tokens[i]!;
+      if (t.type === 'tr_open') col = 0;
+      else if (t.type === 'th_open') headers.push(t);
+      else if (t.type === 'td_open') {
+        const inline = tokens[i + 1]!;
+        cells.push({ open: t, inline, col: col++, text: cellText(inline) });
+      }
+    }
+    const labels = headers.map(th => cellText(tokens[tokens.indexOf(th) + 1]));
+
+    const cards = headers.length >= CARD_COLUMNS || cells.some(c => c.text.length > CARD_CELL);
+    tokens[start]!.meta = { cards } satisfies TableMeta;
+
+    const column = (n: number) => cells.filter(c => c.col === n);
+    for (let n = 0; n < headers.length; n++) {
+      const values = column(n).filter(c => c.text);
+      if (values.length && values.every(c => /^[-+]?\d[\d\s.,_]*%?$/.test(c.text))) {
+        headers[n]!.attrJoin('class', 'num');
+        values.forEach(c => c.open.attrJoin('class', 'num'));
+      }
+    }
+    if (column(0).every(c => c.text.length <= SHORT_CELL)) column(0).forEach(c => c.open.attrJoin('class', 'nw'));
+
+    for (const cell of cells) {
+      const parts = cell.inline.children ?? [];
+      const code = parts.some(p => p.type === 'code_inline')
+        && parts.every(p => p.type === 'code_inline' || (p.type === 'text' && /^[\s,;/+|]*$/.test(p.content)));
+      if (code) cell.open.attrJoin('class', 'code');
+      if (cards) cell.open.attrSet('data-label', labels[cell.col] ?? '');
+    }
+  }
 }
 
 /**
@@ -671,6 +745,7 @@ function renderDoc(site: Site, md: MarkdownIt, page: sitenav.Page): RenderedDoc 
   const where = `docs/${page.file}`;
   const tokens = md.parse(readFileSync(join(site.docs, page.file), 'utf8'), {});
   labelStateCells(tokens);
+  prepareTables(tokens);
 
   // Heading ids first, over all headings in their order, as GitHub counts them
   const slugger = new Slugger();

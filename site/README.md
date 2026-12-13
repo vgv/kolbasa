@@ -63,6 +63,9 @@ What the site does with the rest:
   or `>` and `<` at the end of a line) becomes an SVG diagram in the site's colors. In it a state name gets a label,
   an arrow into `RETRY` or `DEAD` turns red and one into `COMPLETED` green, and a box gets a fill. Mermaid and other
   diagram languages aren't supported: they fail the build.
+- A table stays a table on any screen and scrolls within itself when it is too wide. One with 4 or more columns, or
+  with a cell longer than 60 characters, becomes cards on a phone: a row a card, every value under its column's name.
+  A cell of nothing but inline code shows it as plain monospace text.
 - `SCHEDULED`, `READY`, `IN_FLIGHT`, `RETRY`, `DEAD` and `COMPLETED` written as inline code, or alone in a table cell,
   become colored state labels.
 
