@@ -1,0 +1,4 @@
+# What the site's build scripts need: docs-to-site.py and changelog-to-site.py
+markdown-it-py==3.0.0
+Pygments==2.19.2
+PyYAML==6.0.2

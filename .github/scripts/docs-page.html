@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<meta name="description" content="{{description}}">
+<meta property="og:type" content="article">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{description}}">
+<meta property="og:url" content="{{url}}">
+<meta property="og:image" content="{{image}}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="{{url}}">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='28' fill='%230f1b2d'/%3E%3Cg transform='translate(64 64) scale(1.25) translate(-64 -64)'%3E%3Cpath d='M78.90 35.68A32 32 0 1 1 49.10 35.68' fill='none' stroke='%23fff' stroke-width='5' stroke-linecap='round'/%3E%3Ccircle cx='94.43' cy='54.11' r='10.5' fill='%23fff'/%3E%3Ccircle cx='82.81' cy='89.89' r='10.5' fill='%23fff'/%3E%3Ccircle cx='45.19' cy='89.89' r='10.5' fill='%23fff'/%3E%3Ccircle cx='33.57' cy='54.11' r='10.5' fill='%23fff'/%3E%3Ccircle cx='64.00' cy='32.00' r='10.5' fill='%23f0642a'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE  developer to developer, reference register: exact, short, scannable
+   IDEA   the docs are part of the site: same band, same type, code and diagrams in the house style
+   LAYOUT nav; three columns: all docs, the article, this page's contents; phone: article only */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0a0a0a);--ink:light-dark(#0a0a0a,#ededed);--mute:light-dark(#404040,#b8b8b8);
+--line:light-dark(#e5e5e5,#262626);--soft:light-dark(#f5f5f5,#141414);
+--band:#0f1b2d;--bandmute:#b8c2d1;--brand:#f0642a;
+--ok:light-dark(#1f8a5b,#4cc38a);--warn:light-dark(#9a6a00,#f3cf7a);--bad:light-dark(#c2410c,#ffab8f);--code:light-dark(#f5f5f5,#141414);--tk-k:light-dark(#2f4a9e,#8fa8f0);--tk-s:light-dark(#2b7a4b,#7cc79a);--tk-t:light-dark(#0e6f7a,#6cc4cf);--tk-f:light-dark(#7246b8,#c3a4f0);--tk-n:light-dark(#8a5a00,#e0b45e);--tk-p:light-dark(#3d5470,#a9bdd6);--tk-c:light-dark(#6b6b6b,#8c8c8c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:84px;scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.7 Onest,system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+h1,h2,h3{letter-spacing:-.01em;line-height:1.2;margin:0;text-wrap:balance}
+p{margin:0}
+code,pre{font-family:"JetBrains Mono",ui-monospace,monospace}
+.wrap{max-width:1240px;margin:0 auto}
+nav{position:sticky;top:0;z-index:5;background:var(--band);color:#fff;padding:12px max(5vw,16px)}
+nav .wrap{display:flex;align-items:center;gap:24px;flex-wrap:wrap}
+.logo{font:700 24px Onest,sans-serif;text-decoration:none;display:inline-flex;align-items:center;gap:10px}
+.logo svg{width:30px;height:30px;flex:none}.logo small{font:600 15px "JetBrains Mono",monospace;color:var(--brand)}
+.links{display:flex;gap:22px;flex-wrap:wrap;margin-left:auto;font-size:16px}
+.links a{text-decoration:none;color:var(--bandmute)}.links a:hover,.links a[aria-current]{color:#fff}
+.links a.gh{display:inline-flex;align-items:center;gap:7px}.links a.gh svg{width:18px;height:18px;flex:none}
+a:focus-visible,button:focus-visible{outline:3px solid #8f8f8f;outline-offset:2px}
+
+.layout{max-width:1400px;display:grid;grid-template-columns:200px minmax(0,1fr) 180px;gap:clamp(24px,3vw,40px);padding:40px max(5vw,16px) 72px;align-items:start}
+.side,.toc{position:sticky;top:84px;max-height:calc(100vh - 100px);overflow:auto;font-size:15px}
+.side .k,.toc .k{display:block;font-size:12px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin:0 0 8px}
+.side ul,.toc ul{list-style:none;margin:0 0 22px;padding:0}
+.side>ul{border-left:1px solid var(--line)}
+.side a{display:block;padding:5px 12px;margin-left:-1px;border-left:2px solid transparent;text-decoration:none;color:var(--mute)}
+.side a:hover{color:var(--ink)}
+.side a[aria-current]{color:var(--ink);font-weight:600;border-left-color:var(--brand)}
+.toc ul{border-left:1px solid var(--line)}
+.toc a{display:block;padding:4px 12px;margin-left:-1px;text-decoration:none;color:var(--mute);border-left:2px solid transparent}
+.toc a:hover{color:var(--ink)}.toc a.on{color:var(--ink);border-left-color:var(--brand)}
+.toc .edit{display:inline-flex;align-items:center;gap:8px;margin-left:12px;color:var(--mute);text-decoration:none;font-size:14px}
+.toc .edit:hover{color:var(--ink)}.toc .edit svg{width:15px;height:15px}
+
+article{max-width:800px}
+.crumb{font-size:14px;color:var(--mute)}.crumb a{text-decoration:none}.crumb a:hover{color:var(--ink)}
+article h1{font-size:clamp(32px,4vw,44px);font-weight:700;margin-top:8px}
+.lede{font-size:20px;color:var(--mute);margin-top:14px}
+article h2{font-size:28px;font-weight:600;margin:56px 0 0;padding-top:4px}
+article h2 a.anchor{opacity:0;margin-left:8px;color:var(--mute);text-decoration:none;font-weight:400}
+article h2:hover a.anchor{opacity:1}
+article h3{font-size:19px;font-weight:600;margin:32px 0 0}
+article p{margin-top:14px}
+article p code,article li code,article td code{font-size:.86em;padding:1px 6px;border-radius:5px;background:var(--soft);box-shadow:inset 0 0 0 1px var(--line)}
+article ul{margin:14px 0 0;padding-left:22px}article li{margin-top:6px}
+
+.st{display:inline-block;padding:1px 8px;border-radius:5px;font:600 13px "JetBrains Mono",monospace;white-space:nowrap}
+.st.sched{color:var(--mute);box-shadow:inset 0 0 0 1px var(--line)}
+.st.ready{background:var(--soft);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
+.st.flight{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn)}
+.st.retry,.st.dead{background:color-mix(in srgb,var(--bad) 14%,transparent);color:var(--bad)}
+.st.done{background:color-mix(in srgb,var(--ok) 14%,transparent);color:var(--ok)}
+
+figure{margin:28px 0 0;border:1px solid var(--line);border-radius:14px;padding:18px;background:var(--bg)}
+figure{overflow-x:auto}figure svg{width:100%;min-width:600px;height:auto;display:block}
+figcaption{font-size:14px;color:var(--mute);margin-top:10px}
+.sb{fill:var(--soft);stroke:var(--line);stroke-width:1.5}
+.sb.flight{stroke:var(--warn)}.sb.done{stroke:var(--ok)}.sb.bad{stroke:var(--bad)}
+.sn{font:600 16px "JetBrains Mono",monospace;fill:var(--ink)}
+.sn.flight{fill:var(--warn)}.sn.done{fill:var(--ok)}.sn.bad{fill:var(--bad)}
+.ar{fill:none;stroke:var(--mute);stroke-width:1.6}
+.ar.bad{stroke:var(--bad)}.ar.ok{stroke:var(--ok)}.ar.dash{stroke-dasharray:5 5}
+.al{font:14px "JetBrains Mono",monospace;fill:var(--mute);paint-order:stroke;stroke:var(--bg);stroke-width:5px}
+.al.bad{fill:var(--bad)}.al.ok{fill:var(--ok)}
+.hd{fill:var(--mute)}.hd.bad{fill:var(--bad)}.hd.ok{fill:var(--ok)}
+
+table{width:100%;border-collapse:collapse;margin-top:20px;font-size:16px}
+th{text-align:left;font-weight:500;color:var(--mute);font-size:14px;padding:10px 14px 8px 0;border-bottom:1px solid var(--line)}
+td{padding:12px 14px 12px 0;border-bottom:1px solid var(--line);vertical-align:top}
+td:first-child{white-space:nowrap}
+td .no{color:var(--mute)}
+.yes{color:var(--ok);font-weight:600}
+
+.codebox{margin-top:20px;border-radius:12px;background:var(--code);border:1px solid var(--line);overflow:hidden}
+.codehead{display:flex;align-items:center;gap:8px;padding:6px 6px 6px 16px;border-bottom:1px solid var(--line);font:13px "JetBrains Mono",monospace;color:var(--mute)}
+.copy{margin-left:auto;background:none;border:1px solid var(--line);color:var(--mute);border-radius:7px;min-height:34px;padding:0 12px;font:500 13px Onest,sans-serif;cursor:pointer}
+pre{margin:0;padding:16px 20px;font-size:14px;line-height:1.7;overflow-x:auto}
+.tk-k{color:var(--tk-k);font-weight:600}.tk-a{color:var(--tk-n);font-weight:600}.tk-s{color:var(--tk-s)}.tk-c{color:var(--tk-c);font-style:italic}.tk-n{color:var(--tk-n)}.tk-t{color:var(--tk-t)}.tk-f{color:var(--tk-f)}.tk-p{color:var(--tk-p)}
+
+.callout{margin-top:24px;padding:14px 20px;border-left:4px solid var(--brand);background:var(--soft);border-radius:0 10px 10px 0;color:var(--mute)}
+.callout b{color:var(--ink)}
+
+.pager{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:64px}
+.pager a{display:block;padding:16px 20px;border:1px solid var(--line);border-radius:12px;text-decoration:none}
+.pager a:hover{border-color:var(--mute)}
+.pager span{display:block;font-size:13px;color:var(--mute)}.pager b{font-weight:600}
+.pager a.next{text-align:right}
+
+footer{padding:32px max(5vw,16px);font-size:15px;color:var(--mute);border-top:1px solid var(--line)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}
+footer a{text-decoration:none}footer a:hover{color:var(--ink)}footer .end{flex-basis:100%;margin-top:6px;padding-top:16px;border-top:1px solid var(--line)}
+
+@media(max-width:1180px){.layout{grid-template-columns:190px minmax(0,1fr)}.toc{display:none}}
+@media(max-width:800px){.layout{grid-template-columns:minmax(0,1fr)}.side{position:static;max-height:none}.side ul{display:none}.side .k{display:none}.side details{display:block}}
+@media(min-width:801px){.side details{display:none}}
+.side details{margin-bottom:8px;border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+.side details summary{cursor:pointer;font-weight:600}
+.side details ul{display:block;margin:8px 0 0}
+@media(max-width:600px){.links{display:none}table thead{display:none}table tr{display:grid;gap:6px;padding:14px 0;border-bottom:1px solid var(--line)}table td{border:0;padding:0}.pager{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+/* added for the generated pages: what Markdown can hold that the prototype doesn't show */
+article h3[id],article h4[id]{scroll-margin-top:84px}
+article h4{font-size:17px;font-weight:600;margin:24px 0 0}
+article ol{margin:14px 0 0;padding-left:24px}
+article li>p:first-child{margin-top:0}
+article li>.codebox,article li>.diagram{margin-top:12px}
+article a{text-decoration-color:color-mix(in srgb,currentColor 40%,transparent);text-underline-offset:3px}
+article a:hover{text-decoration-color:currentColor}
+article hr{border:0;border-top:1px solid var(--line);margin:40px 0 0}
+article img{max-width:100%;height:auto}
+article strong{font-weight:600}
+blockquote.callout{margin:24px 0 0}blockquote.callout p:first-child{margin-top:0}
+.tbl{overflow-x:auto;margin-top:20px}.tbl table{margin-top:0}
+article p code,article li code{overflow-wrap:anywhere}
+.codehead .lang{margin-right:auto}
+.codehead .tab{background:none;border:0;font:500 14px Onest,sans-serif;color:var(--mute);padding:0 14px;min-height:34px;border-radius:7px;cursor:pointer}
+.codehead .tab[aria-selected=true]{background:var(--bg);color:var(--ink);box-shadow:0 0 0 1px var(--line),inset 0 -2px 0 var(--brand)}
+.codehead[role=tablist]{padding-left:6px}
+pre{tab-size:4}pre[hidden]{display:none}
+
+.diagram{padding:16px 18px}.diagram svg{width:100%;min-width:0;height:auto;display:block}
+.dg-l{fill:none;stroke:var(--mute);stroke-width:1.5;stroke-linecap:square}.dg-l.bad{stroke:var(--bad)}.dg-l.ok{stroke:var(--ok)}
+.dg-h{fill:var(--mute)}.dg-h.bad{fill:var(--bad)}.dg-h.ok{fill:var(--ok)}
+.dg-b{fill:var(--soft)}
+.diagram text{font:14px "JetBrains Mono",ui-monospace,monospace;fill:var(--ink);white-space:pre}
+.diagram text.dg-a{fill:var(--mute)}
+.dg-s{font-weight:600;fill:var(--ink)}.dg-s.sched{fill:var(--mute)}.dg-s.flight{fill:var(--warn)}.dg-s.retry,.dg-s.dead{fill:var(--bad)}.dg-s.done{fill:var(--ok)}
+.dg-p{fill:var(--bg);stroke:var(--line);stroke-width:1.2}.dg-p.ready{fill:var(--soft)}
+.dg-p.flight{fill:color-mix(in srgb,var(--warn) 14%,var(--bg));stroke:color-mix(in srgb,var(--warn) 50%,transparent)}
+.dg-p.retry,.dg-p.dead{fill:color-mix(in srgb,var(--bad) 12%,var(--bg));stroke:color-mix(in srgb,var(--bad) 50%,transparent)}
+.dg-p.done{fill:color-mix(in srgb,var(--ok) 12%,var(--bg));stroke:color-mix(in srgb,var(--ok) 50%,transparent)}
+/* diagrams drawn by hand, docs/diagrams/*.svg */
+.drawn svg{width:100%;height:auto;display:block;overflow:visible}
+.dw-box{fill:var(--soft);stroke:var(--line);stroke-width:1.5}.dw-box.idle{fill:var(--bg);stroke-dasharray:5 4}
+.dw-box.flight{fill:color-mix(in srgb,var(--warn) 10%,var(--bg));stroke:var(--warn)}
+.dw-box.dead{fill:color-mix(in srgb,var(--bad) 9%,var(--bg));stroke:var(--bad)}
+.dw-box.done{fill:color-mix(in srgb,var(--ok) 9%,var(--bg));stroke:var(--ok)}
+.drawn text{font:14px "JetBrains Mono",ui-monospace,monospace;fill:var(--ink)}
+.drawn .dw-name{font-size:16px;font-weight:600}.dw-name.sched{fill:var(--mute)}.dw-name.flight{fill:var(--warn)}.dw-name.dead{fill:var(--bad)}.dw-name.done{fill:var(--ok)}
+.drawn .dw-title{font-weight:600;fill:var(--mute)}
+.drawn .dw-label{fill:var(--mute);paint-order:stroke;stroke:var(--bg);stroke-width:5px}
+.drawn .dw-label.bad{fill:var(--bad)}.drawn .dw-label.ok{fill:var(--ok)}.drawn .dw-label.brand{fill:var(--brand)}
+.dw-arrow{fill:none;stroke:var(--mute);stroke-width:1.6}.dw-arrow.bad{stroke:var(--bad)}.dw-arrow.ok{stroke:var(--ok)}.dw-arrow.brand{stroke:var(--brand);stroke-width:2}.dw-arrow.dash{stroke-dasharray:5 5}
+.dw-head{fill:var(--mute)}.dw-head.bad{fill:var(--bad)}.dw-head.ok{fill:var(--ok)}.dw-head.brand{fill:var(--brand)}
+.dw-bar{fill:var(--line)}.dw-fill{fill:var(--brand)}
+.drawn .dw-ok,.dg-ok{fill:var(--ok)}.drawn .dw-bad,.dg-bad{fill:var(--bad)}
+.dw-cross circle{fill:var(--bg);stroke:var(--bad);stroke-width:1.5}.dw-cross path{stroke:var(--bad);stroke-width:1.8;stroke-linecap:round}
+::selection{background:color-mix(in srgb,var(--brand) 30%,transparent)}
+</style>
+</head>
+<body>
+
+<!-- Generated from docs/*.md by .github/scripts/docs-to-site.py: edit the .md file or this template, not the page -->
+
+<nav><div class="wrap">
+  <a class="logo" href="../index.html#top"><svg viewBox="0 0 128 128" aria-hidden="true"><circle cx="64" cy="64" r="57" fill="none" stroke="currentColor" stroke-width="9"/><path d="M78.90 35.68A32 32 0 1 1 49.10 35.68" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><circle cx="94.43" cy="54.11" r="10.5" fill="currentColor"/><circle cx="82.81" cy="89.89" r="10.5" fill="currentColor"/><circle cx="45.19" cy="89.89" r="10.5" fill="currentColor"/><circle cx="33.57" cy="54.11" r="10.5" fill="currentColor"/><circle cx="64.00" cy="32.00" r="10.5" fill="#f0642a"/></svg><span>kolbasa <small>/ docs</small></span></a>
+  <div class="links"><a href="../index.html">kolbasa</a><a href="{{first}}.html" aria-current="page">Docs</a><a href="../butcher.html">Butcher</a><a href="../changelog.html">Changelog</a><a class="gh" href="https://github.com/vgv/kolbasa"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a></div>
+</div></nav>
+
+<div class="layout wrap">
+  <aside class="side" aria-label="Documentation">
+    <details><summary>All docs</summary><ul>{{side_mobile}}</ul></details>
+    {{side}}
+  </aside>
+
+  <article id="doc">
+    <div class="crumb"><a href="{{first}}.html">Docs</a> / {{group}}</div>
+    <h1>{{h1}}</h1>
+    {{lede}}
+{{body}}
+    {{pager}}
+  </article>
+
+  <aside class="toc" aria-label="On this page">
+    {{toc}}
+    <a class="edit" href="{{edit}}"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M11.013 1.427a1.75 1.75 0 0 1 2.474 0l1.086 1.086a1.75 1.75 0 0 1 0 2.474l-8.61 8.61c-.21.21-.47.364-.756.445l-3.251.93a.75.75 0 0 1-.927-.928l.929-3.25c.081-.286.235-.547.445-.758l8.61-8.61Zm1.414 1.06a.25.25 0 0 0-.354 0L10.811 3.75l1.439 1.44 1.263-1.263a.25.25 0 0 0 0-.354l-1.086-1.086ZM11.189 6.25 9.75 4.81l-6.286 6.287a.25.25 0 0 0-.064.108l-.558 1.953 1.953-.558a.249.249 0 0 0 .108-.064l6.286-6.286Z"/></svg>Edit on GitHub</a>
+  </aside>
+</div>
+
+<footer><div class="wrap">
+  <a href="../index.html">kolbasa</a>
+  <a href="{{first}}.html">Docs</a>
+  <a href="../butcher.html">Butcher</a>
+  <a href="../changelog.html">Changelog</a>
+  <a href="https://github.com/vgv/kolbasa">GitHub</a>
+  <a href="https://central.sonatype.com/artifact/io.github.vgv/kolbasa">Maven Central</a>
+  <span class="end">Apache License 2.0</span>
+</div></footer>
+
+<script>
+{
+/* this page's contents: the section in view is marked */
+const hs = [...document.querySelectorAll('#doc h2[id]')];
+const links = [...document.querySelectorAll('#toc a')];
+const mark = () => {
+  let i = 0;
+  hs.forEach((h, k) => { if (h.getBoundingClientRect().top < 140) i = k; });
+  links.forEach((a, k) => a.classList.toggle('on', k === i));
+};
+if (links.length) { addEventListener('scroll', mark, {passive: true}); mark(); }
+
+/* Kotlin or Java: one choice for every box with both, shared with the landing page */
+const tabbed = [...document.querySelectorAll('[data-tabs]')];
+const show = lang => tabbed.forEach(box => {
+  if (!box.querySelector(`pre[data-lang="${lang}"]`)) return;
+  box.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-selected', String(t.dataset.lang === lang)));
+  box.querySelectorAll('pre').forEach(p => { p.hidden = p.dataset.lang !== lang; });
+});
+try { const saved = localStorage.getItem('kolbasa-lang'); if (saved) show(saved); } catch (e) {}
+
+document.addEventListener('click', async e => {
+  const tab = e.target.closest('.codehead .tab');
+  if (tab) {
+    show(tab.dataset.lang);
+    try { localStorage.setItem('kolbasa-lang', tab.dataset.lang); } catch (err) {}
+    return;
+  }
+  const b = e.target.closest('[data-copy]'); if (!b) return;
+  const pre = [...b.closest('.codebox').querySelectorAll('pre')].find(p => !p.hidden);
+  try { await navigator.clipboard.writeText(pre.textContent); b.textContent = 'Copied'; } catch (err) { b.textContent = 'Select and copy'; }
+  setTimeout(() => { b.textContent = 'Copy'; }, 1500);
+});
+}
+</script>
+</body>
+</html>

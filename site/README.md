@@ -1,0 +1,86 @@
+# The kolbasa site
+
+The site is published to GitHub Pages by [pages.yml](../.github/workflows/pages.yml). Its pages:
+
+- `index.html`, `butcher.html` and `changelog.html`, written by hand. Each one is self-contained.
+- `docs/`, the documentation section. It is built from [docs/*.md](../docs) and never written by hand: Git ignores it,
+  and the workflow builds it again on every deploy.
+
+This file and [docs-nav.yml](docs-nav.yml) are for the build only: the workflow leaves them out of the published site.
+
+## What the build changes
+
+Before the upload, the workflow:
+
+1. puts the latest release version into the install snippet of `index.html`, the `const V = '…';` line;
+2. rewrites the releases of `changelog.html`, between `REL:BEGIN` and `REL:END`, from `CHANGELOG.md`
+   (`.github/scripts/changelog-to-site.py`);
+3. makes the `og:image` address of `index.html` absolute;
+4. builds `docs/` from `docs/*.md` and checks every link of the site (`.github/scripts/docs-to-site.py`).
+
+So don't edit the version or the releases array by hand: the next deploy overwrites them.
+
+## The documentation section
+
+Every doc listed in [docs-nav.yml](docs-nav.yml) becomes a page, `docs/<slug>.html`, in the site's design. The docs
+themselves carry nothing for the site: they are plain GitHub Markdown, and GitHub shows them as they are.
+
+### Adding a doc
+
+1. Write the `.md` file in `docs/`. Its first `# Heading` is the page title, and the paragraph right under it is the
+   lede: the site shows it larger, and uses it as the page's description in search results and link previews.
+2. Add a line for it to [docs-nav.yml](docs-nav.yml), in the group and at the place where it belongs:
+   ```yaml
+   - file: Queue tuning.md
+   ```
+   The sidebar shows it as "Queue tuning", at `docs/queue-tuning.html`. Set `title` or `slug` in the same entry to
+   change either.
+
+That is all: the sidebar, the Previous / Next links and the page itself come from these two. A `.md` file in `docs/`
+that `docs-nav.yml` doesn't list fails the build, so a doc can't go missing from the site unnoticed.
+
+### Writing for both GitHub and the site
+
+Link the way GitHub expects:
+
+- To another doc: `[Sweep](Architecture.md#sweep)`. On the site it leads to the page and the same heading: a heading's
+  anchor is the one GitHub gives it.
+- To anything else in the repository: a relative path, `[the example](../examples/src/main/kotlin/kolbasa/example/SimpleExample.kt)`.
+  On the site it leads to the file on GitHub.
+
+A link to a file or a heading that doesn't exist fails the build of a pull request, and so does a doc missing from
+`docs-nav.yml`. A deploy from `main` doesn't fail on them: it builds with `--lenient`, which turns each problem into a
+warning on the workflow run and gives the page the closest thing that works (a link to the file on GitHub, a diagram
+drawn from its block, a code block), so a broken doc never keeps the rest of the site from updating.
+
+What the site does with the rest:
+
+- A `## Table of Contents` section is left out: every page has its contents on the right.
+- A code block shows its language and a Copy button. A ` ```kotlin ` block followed right away by a ` ```java ` one
+  becomes one block with a Kotlin and a Java tab.
+- A code block without a language that draws with box-drawing characters (`─ │ ┌ ┐ └ ┘ ├ ┤ ┬ ┴ ┼`, arrows `▶ ▼ ▲ ◀`,
+  or `>` and `<` at the end of a line) becomes an SVG diagram in the site's colors. In it a state name gets a label,
+  an arrow into `RETRY` or `DEAD` turns red and one into `COMPLETED` green, and a box gets a fill. Mermaid and other
+  diagram languages aren't supported: they fail the build.
+- `SCHEDULED`, `READY`, `IN_FLIGHT`, `RETRY`, `DEAD` and `COMPLETED` written as inline code, or alone in a table cell,
+  become colored state labels.
+
+### Diagrams drawn by hand
+
+A few of the most important diagrams are drawn for the site by hand, in `.github/scripts/diagrams/`, by
+`.github/scripts/draw-diagrams.py`. The doc keeps its box-drawing block, which GitHub shows, and
+[diagrams.yml](../.github/scripts/diagrams/diagrams.yml) says which block each picture replaces on the site. A block is
+named there by a hash of its text, so a change to the block fails the build until its picture is redrawn and the hash
+updated; the error message lists the doc's blocks with their new hashes.
+
+## Building the site locally
+
+```sh
+python3 -m venv .venv
+.venv/bin/pip install -r .github/scripts/requirements.txt
+.venv/bin/python .github/scripts/changelog-to-site.py
+.venv/bin/python .github/scripts/docs-to-site.py
+```
+
+Then open `site/index.html` or `site/docs/architecture.html` in a browser. To change how a docs page looks, edit
+`.github/scripts/docs-page.html`.

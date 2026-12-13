@@ -1,0 +1,703 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kolbasa: message and job queues on PostgreSQL</title>
+<meta name="description" content="A reliable message and job queue for Java and Kotlin, built on PostgreSQL. Transactional sends, deduplication, delays, retries, dead-letter queues and clusters, with no Kafka or RabbitMQ.">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='28' fill='%230f1b2d'/%3E%3Cg transform='translate(64 64) scale(1.25) translate(-64 -64)'%3E%3Cpath d='M78.90 35.68A32 32 0 1 1 49.10 35.68' fill='none' stroke='%23fff' stroke-width='5' stroke-linecap='round'/%3E%3Ccircle cx='94.43' cy='54.11' r='10.5' fill='%23fff'/%3E%3Ccircle cx='82.81' cy='89.89' r='10.5' fill='%23fff'/%3E%3Ccircle cx='45.19' cy='89.89' r='10.5' fill='%23fff'/%3E%3Ccircle cx='33.57' cy='54.11' r='10.5' fill='%23fff'/%3E%3Ccircle cx='64.00' cy='32.00' r='10.5' fill='%23f0642a'/%3E%3C/g%3E%3C/svg%3E">
+<meta property="og:type" content="website">
+<meta property="og:title" content="kolbasa: message and job queues on PostgreSQL">
+<meta property="og:description" content="A Kotlin library for Java and Kotlin services. Transactional sends, deduplication, delays, retries, dead-letter queues and clusters, on the PostgreSQL you already run.">
+<meta property="og:url" content="index.html">
+<meta property="og:image" content="og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE  developer to developer: dry, exact, a little warm
+   IDEA   a queue is just a table, so the page shows the table: `SELECT * FROM q_emails`, live
+   PICTURE the hero is that table working: rows arrive, go in flight, get deleted, retried, dead-lettered
+   COLOUR PostgreSQL blue band, white/deep-navy ground, terracotta (sausage) accent for actions and failures
+   TYPE   Onest for everything, JetBrains Mono for code and the table
+   LAYOUT title across the blue band, live table full width beneath it; phone: title, table, buttons */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0a0a0a);--ink:light-dark(#0a0a0a,#ededed);--mute:light-dark(#404040,#b8b8b8);
+--line:light-dark(#e5e5e5,#262626);--soft:light-dark(#f5f5f5,#141414);
+--band:#0f1b2d;--bandink:#ffffff;--bandmute:#b8c2d1;
+--acc:light-dark(#d93036,#ff6166);--ok:light-dark(#1f8a5b,#4cc38a);--other:#8f8f8f;--brand:#f0642a;
+--code:light-dark(#f5f5f5,#141414);--tk-k:light-dark(#2f4a9e,#8fa8f0);--tk-s:light-dark(#2b7a4b,#7cc79a);--tk-t:light-dark(#0e6f7a,#6cc4cf);--tk-f:light-dark(#7246b8,#c3a4f0);--tk-n:light-dark(#8a5a00,#e0b45e);--tk-p:light-dark(#3d5470,#a9bdd6);--tk-c:light-dark(#6b6b6b,#8c8c8c);--term:#111111;--termink:#e5e5e5}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px;scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.65 Onest,system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+a{color:inherit}
+h1,h2,h3{font-family:Onest,system-ui,sans-serif;letter-spacing:-.01em;line-height:1.14;margin:0;text-wrap:balance}
+h1{font-size:clamp(34px,5.2vw,58px);font-weight:700}
+h2{font-size:clamp(28px,3.4vw,40px);font-weight:600}
+h3{font-size:19px;font-weight:600}
+p{margin:0}
+code,pre,.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+.wrap{max-width:1240px;margin:0 auto}
+.band{padding-block:clamp(40px,6vw,88px);padding-inline:max(5vw,16px)}
+nav{position:sticky;top:0;z-index:5;background:var(--band);color:var(--bandink);padding:12px max(5vw,16px)}
+nav .wrap{display:flex;align-items:center;gap:24px;flex-wrap:wrap}
+.logo{font:700 24px Onest,sans-serif;letter-spacing:0;text-decoration:none;display:inline-flex;align-items:center;gap:10px}
+.logo svg{width:30px;height:30px;flex:none}
+.links{display:flex;gap:22px;flex-wrap:wrap;margin-left:auto;font-size:16px}
+.links a{text-decoration:none;color:var(--bandmute)}.links a.gh{display:inline-flex;align-items:center;gap:7px}.links a.gh svg{width:18px;height:18px;flex:none}.links a:hover{color:#fff}
+.btn{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 20px;border-radius:8px;font-weight:600;text-decoration:none;border:0;cursor:pointer;font-size:16px}
+.btn.primary{background:#f0642a;color:#0a0a0a}.btn.primary:hover{background:#ff7a45}
+.btn.ghost{background:rgba(255,255,255,.12);color:#fff;box-shadow:inset 0 0 0 1px rgba(255,255,255,.35)}.btn.ghost:hover{background:rgba(255,255,255,.2)}
+.btn:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid #8f8f8f;outline-offset:2px}
+.hero{background:radial-gradient(ellipse 70% 80% at 0% 100%,rgba(51,103,145,.35),transparent 70%),var(--band);color:var(--bandink);padding-top:clamp(32px,5vw,64px);border-bottom:1px solid light-dark(transparent,#1e2d44)}
+.hero .top{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(0,1fr);gap:32px 56px;align-items:end}
+.hero .lead{font-size:clamp(17px,1.6vw,20px);color:var(--bandmute);max-width:60ch;margin-top:18px}
+.cta{display:flex;gap:12px;flex-wrap:wrap}
+.facts{display:flex;flex-wrap:wrap;gap:6px 18px;color:var(--bandmute);font-size:15px;margin-top:16px}
+.facts b{color:#fff;font-weight:600}
+.term{margin-top:clamp(28px,4vw,48px);background:var(--term);color:var(--termink);border-radius:14px;box-shadow:0 1px 0 rgba(255,255,255,.08) inset,0 24px 60px -30px rgba(0,0,0,.6);overflow:hidden}
+.termbar{display:flex;align-items:center;gap:14px;padding:12px 18px;border-bottom:1px solid #262626;font-size:14px;flex-wrap:wrap}
+.termbar .dots{display:flex;gap:6px}.termbar .dots i{width:11px;height:11px;border-radius:50%;background:#333333;display:block}
+.termbar .q{color:#a3a3a3}.termbar .q b{color:#fff;font-weight:600}
+.live{margin-left:auto;display:flex;align-items:center;gap:8px;color:#a3a3a3;background:none;border:0;font:inherit;cursor:pointer;min-height:32px}
+.live i{width:8px;height:8px;border-radius:50%;background:#4cc38a;display:block}
+.termbody{display:grid;grid-template-columns:minmax(0,1fr) 340px}
+.tbl{overflow-x:auto;padding:6px 6px 12px}
+table.q{border-collapse:collapse;width:100%;font:15px/1.4 "JetBrains Mono",monospace;min-width:520px;table-layout:fixed}
+table.q th{color:#737373;font-weight:400;text-align:left;padding:8px 12px;border-bottom:1px solid #262626}
+table.q td{padding:7px 12px;border-bottom:1px solid #1c1c1c;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+table.q td.n{text-align:right;color:#a3a3a3}
+table.q tr.new td{animation:flash 2.4s ease-out}
+table.q tr.gone td{opacity:.35;text-decoration:line-through}
+@keyframes flash{from{background:rgba(76,195,138,.22)}to{background:transparent}}
+.st{display:inline-block;padding:1px 8px;border-radius:5px;font-size:13px}
+.st.ready{background:#262626;color:#e5e5e5}.st.flight{background:#4a3a12;color:#f3cf7a}.st.delayed{background:transparent;color:#a3a3a3;box-shadow:inset 0 0 0 1px #404040}
+.st.deleted{background:#173c2c;color:#7fe0b0}.st.retry,.st.dlq{background:#4d2216;color:#ffab8f}
+table.q tbody tr{height:40px}table.q td.cur{box-shadow:inset 3px 0 0 #f0642a}
+table.q tr.hot td{background:rgba(255,255,255,.07);transition:background .6s}
+.note{color:var(--bandmute);font-size:14px;margin-top:12px}
+.above{color:var(--bandmute);font-size:16px;margin-top:clamp(28px,4vw,44px)}
+.term{margin-top:12px;border:1px solid #24344c}
+.life{border-left:1px solid #262626;padding:14px 18px 16px;font-size:14px}
+.life .k{color:#737373}
+.life ol{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:4px}
+.life li{position:relative;display:grid;grid-template-columns:22px minmax(0,1fr);gap:0 10px;padding:6px 10px;border-radius:8px;opacity:.45;transition:opacity .6s,background .6s}
+.life li.on{opacity:1;background:#1c1c1c}
+.life li i{font-style:normal;font-weight:700;color:#a3a3a3;text-align:center}
+.life li b{font-weight:600;color:#fff}.life li code{font:12px "JetBrains Mono",monospace;color:#8f8f8f;margin-left:6px}
+.life li span{grid-column:2;color:#c4c4c4}
+.life li em{position:absolute;top:8px;right:10px;font:600 12px "JetBrains Mono",monospace;font-style:normal;color:#ffab8f}
+.life li.send.on i{color:#e5e5e5}.life li.recv.on i{color:#f3cf7a}.life li.del.on i{color:#7fe0b0}.life li.retry.on i,.life li.dlq.on i{color:#ffab8f}
+.life .dl{margin-top:12px;padding-top:10px;border-top:1px solid #262626;color:#737373}.life .dl b{color:#ff8f6b}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(28px,4vw,56px);align-items:start}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px 40px}
+.sub{color:var(--mute);font-size:18px;max-width:62ch;margin-top:14px}
+.seg{display:inline-flex;gap:4px;padding:4px;margin-top:22px;border-radius:10px;background:var(--bg);border:1px solid var(--line)}
+.seg button{background:none;border:0;min-height:40px;padding:0 16px;border-radius:7px;font:500 15px Onest,sans-serif;color:var(--mute);cursor:pointer}
+.seg button[aria-selected=true]{background:var(--ink);color:var(--bg)}
+.points{display:grid;gap:26px;margin-top:28px}
+.points h3{margin-bottom:6px}.points p{color:var(--mute)}
+.codebox{border-radius:12px;background:var(--code);border:1px solid var(--line);overflow:hidden}
+.codehead{display:flex;align-items:center;gap:4px;padding:6px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+.codehead .file{margin-left:auto;margin-right:6px;font:13px "JetBrains Mono",monospace;color:var(--mute)}
+.tab{background:none;border:0;font:500 14px Onest,sans-serif;color:var(--mute);padding:0 14px;min-height:36px;border-radius:7px;cursor:pointer}
+.tab[aria-selected=true]{background:var(--bg);color:var(--ink);box-shadow:0 0 0 1px var(--line),inset 0 -2px 0 var(--brand)}
+::selection{background:color-mix(in srgb,var(--brand) 30%,transparent)}
+pre{margin:0;padding:18px 20px;font-size:14px;line-height:1.65;overflow-x:auto;tab-size:4}
+.copy{background:none;border:1px solid var(--line);color:var(--mute);border-radius:7px;min-height:36px;padding:0 12px;font:500 13px Onest,sans-serif;cursor:pointer}
+.tk-k{color:var(--tk-k);font-weight:600}.tk-a{color:var(--tk-n);font-weight:600}.tk-s{color:var(--tk-s)}.tk-c{color:var(--tk-c);font-style:italic}.tk-n{color:var(--tk-n)}.tk-t{color:var(--tk-t)}.tk-f{color:var(--tk-f)}.tk-p{color:var(--tk-p)}
+.alt{background:var(--soft)}
+.steps{list-style:none;margin:40px 0 0;padding:0;display:grid;gap:32px}
+.steps>li,.nospring{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:clamp(20px,3vw,48px);align-items:start}
+.num{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--brand);color:#0a0a0a;font-weight:700;font-size:15px;margin-bottom:12px}
+.stxt h3{margin-bottom:6px;display:flex;align-items:center;gap:12px}.stxt h3 .num{margin:0;flex:none}.stxt p{color:var(--mute)}
+.nospring{margin-top:48px;padding-top:36px;border-top:1px solid var(--line)}
+.nospring h3{margin-bottom:6px}.nospring p{color:var(--mute)}
+.flow{position:relative;margin-top:32px;border:1px solid var(--line);border-radius:14px;background:var(--bg);padding:16px}
+.flow .fig{min-height:0}
+.flow svg text{paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+.bx{fill:var(--soft);stroke:var(--line)}
+.nd{fill:var(--bg);stroke:var(--line)}
+.lb{fill:var(--ink);font:600 15px Onest,sans-serif}
+.sm{fill:var(--mute);font:13px Onest,sans-serif}
+.mn{fill:var(--ink);font:13px "JetBrains Mono",monospace}
+.mn.bad{fill:var(--acc)}
+.pp{fill:none;stroke:color-mix(in srgb,var(--brand) 20%,var(--bg));stroke-width:10;stroke-linecap:butt;stroke-linejoin:round}
+.pa{fill:color-mix(in srgb,var(--brand) 60%,var(--bg))}
+.tx{fill:none;stroke:var(--mute);stroke-width:1.5;stroke-dasharray:6 5;transition:stroke .3s}
+.tx.ok{stroke:var(--ok);stroke-dasharray:none}.tx.bad{stroke:var(--acc);stroke-dasharray:none}
+.txl{font:600 13px "JetBrains Mono",monospace;fill:var(--mute)}.txl.ok{fill:var(--ok)}.txl.bad{fill:var(--acc)}
+.tok{stroke:var(--bg);stroke-width:2;transition:opacity .6s}.tok.out{opacity:0}.tok.bad{fill:var(--acc);opacity:.5}
+.sent{fill:none;stroke:var(--line);stroke-width:1.5;stroke-dasharray:3 3}
+.pill{fill:var(--bg);stroke:var(--line)}.pt{fill:var(--ink);font:600 13px "JetBrains Mono",monospace}.tok.eu{fill:var(--brand)}.tok.us{fill:var(--other)}
+.legend{display:flex;flex-wrap:wrap;gap:8px 22px;font-size:15px;color:var(--mute);margin-top:12px;align-items:center}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:50%;vertical-align:-1px;margin-right:6px}
+.modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:40px 48px;margin-top:48px}
+.modes h3{font-size:22px;margin-bottom:6px}.modes p{color:var(--mute);margin-bottom:16px}
+.grow{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:14px 18px;margin-top:32px}
+.stage{padding:20px 22px;border:1px solid var(--line);border-radius:12px;background:var(--soft)}
+.stage .k{display:block;font-size:13px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--mute)}
+.stage b{display:block;font-size:21px;font-weight:700;margin:4px 0 6px}
+.stage p{color:var(--mute);font-size:16px}
+.grow .arr{align-self:center;font-size:30px;font-weight:700;color:var(--brand)}
+.grow .same{grid-column:1/-1;padding:14px 20px;border-left:4px solid var(--brand);background:var(--soft);border-radius:0 10px 10px 0;color:var(--mute)}
+.grow .same b{color:var(--ink)}
+@media(max-width:700px){.grow{grid-template-columns:minmax(0,1fr)}.grow .arr{justify-self:center;transform:rotate(90deg)}}
+.flowlead{margin-top:56px}.flowlead p{color:var(--mute);max-width:72ch;margin-top:8px}.flowlead+.flow{margin-top:20px}
+.growx{margin-top:32px;border:1px solid var(--line);border-radius:14px;padding:20px;background:var(--bg)}
+.gx-head{display:flex;align-items:center;gap:12px 20px;flex-wrap:wrap}
+.gx-head .seg{margin-top:0}
+.gx-cap{color:var(--mute);font-size:16px}
+.gx-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:24px;align-items:center;margin-top:20px}
+.gx-code{background:var(--code);border:1px solid var(--line);border-radius:12px;padding:16px 0;font-size:14px;line-height:1.75}
+.gx-code .ln{display:block;padding:0 18px;white-space:pre}
+.gx-code .chg{background:color-mix(in srgb,var(--brand) 13%,transparent);box-shadow:inset 3px 0 0 var(--brand)}
+.gx-code .flash{animation:gxf 1s ease-out}
+@keyframes gxf{from{background:color-mix(in srgb,var(--brand) 40%,transparent)}}
+.gx-code b{font-weight:600}.gx-code em{font-style:normal;font-weight:600}
+.gx-code .keep i{font:600 12px Onest,sans-serif;font-style:normal;margin-left:14px;color:var(--ok);letter-spacing:.04em;text-transform:uppercase}
+.gx-fig svg{width:100%;height:auto;display:block}
+.gx-db{fill:var(--soft);stroke:var(--ink);stroke-width:2}
+.gx-top{fill:var(--bg);stroke:var(--ink);stroke-width:2}
+.gx-svc{fill:var(--soft);stroke:var(--line)}
+.gx-n{fill:var(--ink);font:600 16px Onest,sans-serif}
+.gx-s{fill:var(--mute);font:13px "JetBrains Mono",monospace}
+.gx-w{fill:none;stroke:color-mix(in srgb,var(--mute) 35%,var(--bg));stroke-width:2}
+.gx-dot{fill:var(--brand);stroke:var(--bg);stroke-width:2}
+.gx-out{fill:none;stroke:var(--ink);stroke-width:2}.gx-liq{fill:var(--soft)}.gx-lt{fill:var(--line)}
+.growx .same{margin-top:18px;padding:14px 20px;border-left:4px solid var(--brand);background:var(--soft);border-radius:0 10px 10px 0;color:var(--mute)}
+.growx .same b{color:var(--ink)}
+@media(max-width:900px){.gx-body{grid-template-columns:minmax(0,1fr)}}
+.modes .pipecard{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:16px clamp(24px,4vw,48px);align-items:start;padding-top:36px;border-top:1px solid var(--line)}
+.pipecard ul{margin:0 0 16px;padding-left:20px;color:var(--mute)}.pipecard li{margin-top:6px}.pipecard li b{color:var(--ink)}
+@media(max-width:900px){.modes .pipecard{grid-template-columns:minmax(0,1fr)}}
+.wayup{margin-top:64px}.wayup h3{font-size:clamp(24px,2.6vw,30px);font-weight:700}.wayup p{color:var(--mute);margin-top:8px;max-width:64ch;font-size:18px}
+.kick{display:block;font-size:13px;font-weight:600;letter-spacing:.08em;text-transform:uppercase;color:var(--mute);margin-bottom:6px}
+.mixnote{align-self:start;padding:22px 24px;border-left:4px solid var(--brand);background:var(--soft);border-radius:0 10px 10px 0;color:var(--mute)}
+.mixnote b{color:var(--ink);font-family:Onest,sans-serif;font-size:19px;display:block;margin-bottom:4px}
+.feat h3{font-size:22px;padding-bottom:12px;border-bottom:2px solid var(--ink);margin-bottom:4px}
+.feat ul{list-style:none;margin:0;padding:0}
+.feat li{padding:14px 0;border-bottom:1px solid var(--line)}
+.feat li b{display:block;font-weight:600;margin-bottom:2px}
+.feat li span{color:var(--mute);font-size:16px}
+.inst{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:clamp(28px,4vw,56px);align-items:start}
+.opt{color:var(--mute);font-size:16px;margin-top:16px}
+.opt a{color:var(--ink);text-decoration-color:var(--brand);text-underline-offset:3px}
+.cmd{margin-top:24px;display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap}
+.cmd pre{color-scheme:dark;background:var(--term);color:var(--termink);border-radius:10px;padding:14px 18px;flex:1 1 320px}
+.close{background:var(--band);color:#fff;border-top:1px solid light-dark(transparent,#1e2d44)}
+.close .wrap{display:flex;align-items:center;justify-content:space-between;gap:24px;flex-wrap:wrap}
+.close p{color:var(--bandmute);margin-top:10px}
+footer{padding:32px max(5vw,16px);font-size:15px;color:var(--mute);border-top:1px solid var(--line)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}
+footer a{text-decoration:none}footer a:hover{color:var(--ink)}
+footer .end{flex-basis:100%;margin-top:6px;padding-top:16px;border-top:1px solid var(--line)}
+@media(max-width:1180px){.hero .top{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:900px){.steps>li,.nospring{grid-template-columns:minmax(0,1fr)}.modes{grid-template-columns:minmax(0,1fr)}.hero .top,.grid2,.inst{grid-template-columns:minmax(0,1fr)}.grid3{grid-template-columns:minmax(0,1fr)}.termbody{grid-template-columns:minmax(0,1fr)}.life{border-left:0;border-top:1px solid #262626}}
+@media(max-width:600px){table.q{min-width:0}table.q .d,table.q .dcol{display:none}table.q col:last-child{width:auto}.links{display:none}footer .end{margin-left:0}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}table.q tr.new td{animation:none}}
+</style>
+</head>
+<body>
+
+<nav><div class="wrap">
+  <a class="logo" href="#top"><svg viewBox="0 0 128 128" aria-hidden="true"><circle cx="64" cy="64" r="57" fill="none" stroke="currentColor" stroke-width="9"/><path d="M78.90 35.68A32 32 0 1 1 49.10 35.68" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><circle cx="94.43" cy="54.11" r="10.5" fill="currentColor"/><circle cx="82.81" cy="89.89" r="10.5" fill="currentColor"/><circle cx="45.19" cy="89.89" r="10.5" fill="currentColor"/><circle cx="33.57" cy="54.11" r="10.5" fill="currentColor"/><circle cx="64.00" cy="32.00" r="10.5" fill="#f0642a"/></svg>kolbasa</a>
+  <div class="links"><a href="#modes">Modes</a><a href="#features">Features</a><a href="#spring">Spring Boot</a><a href="#install">Install</a><a href="docs/architecture.html">Docs</a><a href="butcher.html">Butcher</a><a href="changelog.html">Changelog</a><a class="gh" href="https://github.com/vgv/kolbasa"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.130-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.780-.2-3.640-.89-3.640-3.950 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a></div>
+</div></nav>
+
+<header class="hero band" id="top"><div class="wrap">
+  <div class="top">
+    <div>
+      <h1>Message and job queues for the JVM, on the PostgreSQL you already run</h1>
+      <p class="lead">kolbasa is a Kotlin library for Java and Kotlin services. Transactional sends, deduplication, delays, retries, dead-letter and archive queues: no Kafka, no RabbitMQ, no extra servers to run.</p>
+    </div>
+    <div>
+      <div class="cta"><a class="btn primary" href="#install">Get started</a><a class="btn ghost" href="https://github.com/vgv/kolbasa">View on GitHub</a></div>
+      <div class="facts"><span><b>PostgreSQL</b> 10+</span><span><b>JVM</b> 17+</span><span><b>Apache</b> 2.0</span><span>No extensions, no superuser</span></div>
+    </div>
+  </div>
+
+  <p class="above">This is the whole queue: one table in your PostgreSQL. Your service adds a row, a worker takes it, and the row is deleted when the work is done.</p>
+  <div class="term" aria-label="Simulation of a kolbasa queue table">
+    <div class="termbar"><span class="dots"><i></i><i></i><i></i></span><span class="q mono"><b>SELECT</b> * <b>FROM</b> q_emails;</span><button class="live" id="live" type="button"><i></i><span>live</span></button></div>
+    <div class="termbody">
+      <div class="tbl"><table class="q"><colgroup><col style="width:84px"><col class="dcol"><col style="width:200px"></colgroup><thead><tr><th>id</th><th class="d">data</th><th>status</th></tr></thead><tbody id="rows"></tbody></table></div>
+      <div class="life"><div class="k">Life of a message</div><ol id="life">
+        <li class="send"><i>1</i><b>Sent<code>producer.send()</code></b><span>A new row appears, waiting.</span></li>
+        <li class="recv"><i>2</i><b>Taken<code>consumer.receive()</code></b><span>A worker takes it. Other workers skip it.</span></li>
+        <li class="del"><i>3</i><b>Done<code>consumer.delete()</code></b><span>The row is deleted.</span></li>
+        <li class="retry"><i>&#8634;</i><b>Failed</b><span>Not done in 30&nbsp;s: back to waiting, for another try.</span></li>
+        <li class="dlq"><i>&#215;</i><b>Out of tries</b><span>Moved to the dead-letter queue to inspect.</span></li>
+      </ol><div class="dl">q_emails_dlq: <b id="c-dlq">0</b> rows</div></div>
+    </div>
+  </div>
+  <p class="note"><a href="docs/message-state-transitions.html" style="color:#fff">How message states work</a></p>
+</div></header>
+
+<section class="band" id="how"><div class="wrap grid2">
+  <div>
+    <h2>A queue is a table. That is the whole trick.</h2>
+    <p class="sub">Each queue is an ordinary PostgreSQL table that kolbasa creates and keeps up to date. Your backups, replicas, monitoring and SQL skills already cover it.</p>
+    <div class="points">
+      <div><h3>No new infrastructure</h3><p>No extensions, no superuser, no special server settings. Nothing to deploy next to your service.</p></div>
+      <div><h3>Queryable</h3><p>Inspect, count and debug messages with SQL. Filter and sort on the server by your own typed meta-fields.</p></div>
+    </div>
+  </div>
+  <div class="codebox" data-code="basic"></div>
+</div></section>
+
+<section class="band" id="modes"><div class="wrap">
+  <h2>Start on one database. Grow into a cluster. Keep your code.</h2>
+  <p class="sub">Day one needs only PostgreSQL, and if you already run it, just a connection to it. When the product grows, the same queues spread over up to 1024 shards on many servers. Switch below and see what changes.</p>
+  <div class="growx" id="growx">
+    <div class="gx-head"><div class="seg" role="tablist" aria-label="Deployment"><button type="button" role="tab" data-gm="one" aria-selected="true">One database</button><button type="button" role="tab" data-gm="cluster" aria-selected="false">Cluster</button></div><span class="gx-cap" id="gxcap"></span></div>
+    <div class="gx-body"><pre class="gx-code" id="gxcode"></pre><div class="gx-fig"><svg id="gxsvg" viewBox="0 0 520 300" role="img" aria-label="Your service sends messages to one PostgreSQL that is 80% full; switched to Cluster, the same service and code send them across three servers, each 26% full"></svg></div></div>
+    <p class="same"><b>Your business code does not change.</b> Only the two lines that construct <code>Producer</code> and <code>Consumer</code> do. No rows are rewritten and no tables reshaped: the message id and shard column are there from day one, and <a href="butcher.html"><code>butcher</code></a> moves shards between live nodes.</p>
+  </div>
+  <div class="wayup"><h3>Ready for the way up</h3><p>Growth rarely happens in one jump. kolbasa ships the three pieces for taking it step by step, so you will not outgrow the library halfway.</p></div>
+  <div class="modes" style="margin-top:32px">
+    <div><span class="kick">Transactional outbox</span><h3>Send exactly when your data commits</h3><p>Pass your <code>Connection</code>, and the message commits or rolls back together with your own writes. No order without its message, no message for an order that never happened.</p><div class="codebox" data-code="outbox"></div></div>
+    <div><span class="kick">Cluster</span><h3>Scale out without a broker</h3><p>One logical queue over up to 1024 shards on many PostgreSQL servers. No coordinator to run: the library routes. Every call stays the same.</p><div class="codebox" data-code="cluster"></div></div>
+    <div class="pipecard"><div><span class="kick">Pipes</span><h3>Keep the outbox, add the cluster</h3><p>Your service keeps writing messages next to its own data, with the outbox guarantees. A <code>QueuePipe</code> carries them on to the cluster, where consumers read at scale without touching your application database. Filter, route or transform on the way.</p><p>Nothing in the sending code changes, and you can move one queue at a time.</p></div><div class="codebox" data-code="pipe"></div></div>
+  </div>
+</div></section>
+
+<section class="band" id="features"><div class="wrap">
+  <h2>Everything else a queue needs</h2>
+  <div class="grid3 feat" style="margin-top:36px">
+    <div><h3>Sending</h3><ul>
+      <li><b>Deduplication</b><span>Unique keys with fail-on-duplicate or ignore-duplicate modes.</span></li>
+      <li><b>Send delay</b><span>A message becomes visible in a minute, an hour or 30 days.</span></li>
+      <li><b>Batching and partial insert</b><span>Thousands of messages per call. Fail all, stop at the first failure, or insert as many as possible.</span></li>
+      <li><b>Enqueue from SQL</b><span>An opt-in <code>q_&lt;name&gt;_put(...)</code> function for triggers, stored functions and batch jobs.</span></li>
+    </ul></div>
+    <div><h3>Receiving</h3><ul>
+      <li><b>Filtering and sorting</b><span>Only <code>user_id = 42 and event_type = PAGE_VIEW</code>, by <code>priority desc</code>, with a type-safe DSL.</span></li>
+      <li><b>Visibility timeout and attempts</b><span>Unacknowledged messages come back; you choose how many tries they get.</span></li>
+      <li><b>Dead-letter and archive queues</b><span>Keep what failed for inspection and what succeeded for audit and replay.</span></li>
+    </ul></div>
+    <div><h3>Operations</h3><ul>
+      <li><b>Mutator and Inspector</b><span>Change messages already in the queue; count and diagnose them.</span></li>
+      <li><b>Metrics</b><span>Through Micrometer: Prometheus, OTLP, Datadog and the rest.</span></li>
+      <li><b>Tracing and SQL dump</b><span>OpenTelemetry spans for every send and receive, and a dump of every statement.</span></li>
+    </ul></div>
+  </div>
+</div></section>
+
+<section class="band alt" id="spring"><div class="wrap">
+  <h2>Spring Boot 4: one dependency, one bean</h2>
+  <p class="sub">kolbasa ships its own Spring Boot starter, so queues feel like any other Spring integration you already use: injectable beans, <code>kolbasa.*</code> properties, Actuator metrics and tracing. The starter does the wiring: it creates the tables at startup, gives you ready-made beans, and starts and stops your workers with the application.</p>
+  <ol class="steps">
+    <li><div class="stxt"><h3><span class="num">1</span>Add the starter</h3><p>It brings kolbasa with it. Needs Spring Boot 4.0 or later.</p></div><div class="codebox" data-code="sbdep"></div></li>
+    <li><div class="stxt"><h3><span class="num">2</span>Declare your queues</h3><p>One settings bean switches the starter on. At startup it creates or updates the tables, after Flyway and Liquibase, together with their dead-letter and archive queues, and registers <code>Producer</code>, <code>Consumer</code>, <code>Mutator</code> and <code>Inspector</code> beans.</p></div><div class="codebox" data-code="sbconf"></div></li>
+    <li><div class="stxt"><h3><span class="num">3</span>Send and handle</h3><p>Inject <code>Producer</code> where you send. Declare a <code>QueueWorker</code> bean where you handle: it starts once the application is up and stops first on shutdown. Do not call <code>start()</code> yourself.</p></div><div class="codebox" data-code="sbuse"></div></li>
+  </ol>
+  <p class="opt">Metrics through Actuator and tracing through <code>kolbasa-opentelemetry</code> plug in on their own. In tests, <code>kolbasa.workers.auto-startup=false</code> keeps workers stopped. <a href="docs/spring-boot.html">Spring Boot docs</a></p>
+  <div class="nospring">
+    <div><h3>Without Spring</h3><p>The same <code>QueueWorker</code> runs in any JVM service. A <code>QueueProcessor</code> handles one batch per call; the worker runs it on its own threads, deletes what you handled, backs off on errors and stops cleanly. You call <code>start()</code> and <code>stop()</code>.</p></div>
+    <div class="codebox" data-code="worker"></div>
+  </div>
+</div></section>
+
+<section class="band" id="install"><div class="wrap inst">
+  <div>
+    <h2>Install</h2>
+    <p class="sub">One dependency. Call <code>SchemaHelpers.createOrUpdateQueues</code> once at startup; it is idempotent and safe on every boot.</p>
+    <div class="codebox" data-code="install" style="margin-top:24px"></div>
+    <p class="opt">Optional, same version: <code>kolbasa-spring-boot-4-starter</code> for Spring Boot 4 and <code>kolbasa-opentelemetry</code> for tracing. Clusters come with an operator CLI, <a href="butcher.html">butcher</a>.</p>
+  </div>
+  <div>
+    <h2>Run the examples</h2>
+    <p class="sub">Every feature has a complete program, in Kotlin and in Java. Docker starts PostgreSQL for you.</p>
+    <div class="cmd"><pre id="cmd">git clone https://github.com/vgv/kolbasa
+cd kolbasa
+./gradlew example -Pname=SimpleExample</pre><button class="copy" type="button" id="cmdcopy">Copy</button></div>
+    <p class="opt">Add <code>-Plang=java</code> for the Java twin. <a href="https://github.com/vgv/kolbasa/tree/main/examples/src/main/kotlin/kolbasa/example">All examples</a></p>
+  </div>
+</div></section>
+
+<section class="close band"><div class="wrap">
+  <div><h2>Stop running a broker you don't need</h2><p>Your messages get the same backups, transactions and SQL as the rest of your data.</p></div>
+  <div class="cta"><a class="btn primary" href="https://github.com/vgv/kolbasa">Star on GitHub</a><a class="btn ghost" href="docs/architecture.html">Read the docs</a></div>
+</div></section>
+
+<footer><div class="wrap">
+  <a href="docs/architecture.html">Docs</a>
+  <a href="butcher.html">Butcher</a>
+  <a href="changelog.html">Changelog</a>
+  <a href="https://github.com/vgv/kolbasa">GitHub</a>
+  <a href="https://central.sonatype.com/artifact/io.github.vgv/kolbasa">Maven Central</a>
+  <span class="end">Apache License 2.0</span>
+</div></footer>
+
+<script>
+{
+const V = '0.240.0';
+const CODE = {
+  basic: {file: 'Emails', tabs: {
+    Kotlin: `val queue = Queue.of("emails", PredefinedDataTypes.String)
+SchemaHelpers.createOrUpdateQueues(dataSource, queue)
+
+val producer = DatabaseProducer(dataSource)
+producer.send(queue, "welcome:user/4182")
+
+val consumer = DatabaseConsumer(dataSource)
+consumer.receive(queue)?.let { message ->
+    sendEmail(message.data)
+    consumer.delete(queue, message) // acknowledge
+}`,
+    Java: `var queue = Queue.of("emails", PredefinedDataTypes.String);
+SchemaHelpers.createOrUpdateQueues(dataSource, queue);
+
+var producer = new DatabaseProducer(dataSource);
+producer.send(queue, "welcome:user/4182");
+
+var consumer = new DatabaseConsumer(dataSource);
+var message = consumer.receive(queue);
+if (message != null) {
+    sendEmail(message.getData());
+    consumer.delete(queue, message); // acknowledge
+}`}},
+  worker: {file: 'Worker', tabs: {
+    Kotlin: `val consumer = DatabaseConsumer(dataSource)
+val processor = QueueProcessor(queue, consumer) { message ->
+    sendEmail(message.data)
+    HandleResult.DONE
+}
+
+val worker = QueueWorker(processor, QueueWorkerOptions(threads = 3))
+worker.start()
+// ...
+worker.stop(Duration.ofSeconds(10))`,
+    Java: `var consumer = new DatabaseConsumer(dataSource);
+var processor = new QueueProcessor<>(queue, consumer, QueueProcessorOptions.DEFAULT, message -> {
+    sendEmail(message.getData());
+    return HandleResult.DONE;
+});
+
+var options = QueueWorkerOptions.builder().threads(3).build();
+var worker = new QueueWorker(processor, options);
+worker.start();
+// ...
+worker.stop(Duration.ofSeconds(10));`}},
+  sbdep: {file: '', plain: true, tabs: {
+    'Gradle (Kotlin)': `implementation("io.github.vgv:kolbasa-spring-boot-4-starter:${V}")`,
+    'Gradle (Groovy)': `implementation "io.github.vgv:kolbasa-spring-boot-4-starter:${V}"`,
+    Maven: `<dependency>
+    <groupId>io.github.vgv</groupId>
+    <artifactId>kolbasa-spring-boot-4-starter</artifactId>
+    <version>${V}</version>
+</dependency>`}},
+  sbconf: {file: 'KolbasaConfig', tabs: {
+    Kotlin: `@Configuration
+class KolbasaConfig {
+    @Bean
+    fun kolbasaStandaloneSettings() =
+        KolbasaStandaloneSettings(queues = listOf(ORDERS, EMAILS))
+}`,
+    Java: `@Configuration
+class KolbasaConfig {
+    @Bean
+    KolbasaStandaloneSettings kolbasaStandaloneSettings() {
+        return KolbasaStandaloneSettings.builder(List.of(ORDERS, EMAILS)).build();
+    }
+}`}},
+  sbuse: {file: 'Emails', tabs: {
+    Kotlin: `// send: inject the Producer interface
+@Service
+class Signup(private val producer: Producer) {
+    fun register(user: User) {
+        producer.send(EMAILS, user.email).throwExceptionIfAny()
+    }
+}
+
+// handle: a QueueWorker bean, started for you
+@Bean
+fun emailWorker(consumer: Consumer) = QueueWorker(
+    QueueProcessor(EMAILS, consumer) { message ->
+        sendEmail(message.data)
+        HandleResult.DONE
+    }
+)`,
+    Java: `// send: inject the Producer interface
+@Service
+class Signup {
+    private final Producer producer;
+    Signup(Producer producer) { this.producer = producer; }
+
+    void register(User user) {
+        producer.send(EMAILS, user.getEmail()).throwExceptionIfAny();
+    }
+}
+
+// handle: a QueueWorker bean, started for you
+@Bean
+QueueWorker emailWorker(Consumer consumer) {
+    return new QueueWorker(new QueueProcessor<>(EMAILS, consumer,
+        QueueProcessorOptions.DEFAULT, message -> {
+            sendEmail(message.getData());
+            return HandleResult.DONE;
+        }));
+}`}},
+  outbox: {file: 'Outbox', tabs: {
+    Kotlin: `val producer = ConnectionAwareDatabaseProducer()
+
+dataSource.inTransaction { connection ->
+    insertOrder(connection, order)
+    // same connection, same transaction
+    producer.send(connection, outbox,
+        SendMessage(order, MetaValues.of(REGION.value("eu"))))
+}`,
+    Java: `var producer = new ConnectionAwareDatabaseProducer();
+
+JdbcHelpers.inTransaction(dataSource, connection -> {
+    insertOrder(connection, order);
+    // same connection, same transaction
+    producer.send(connection, outbox,
+        new SendMessage<>(order, MetaValues.of(REGION.value("eu"))));
+    return null;
+});`}},
+  cluster: {file: 'Cluster', tabs: {
+    Kotlin: `val nodes = listOf(nodeA, nodeB, nodeC)
+val cluster = Cluster(nodes, listOf(ORDERS))
+ClusterTopologyUpdater(cluster).start()
+
+// the same interfaces as standalone
+val producer: Producer = ClusterProducer(cluster)
+val consumer: Consumer = ClusterConsumer(cluster)`,
+    Java: `var nodes = List.of(nodeA, nodeB, nodeC);
+var cluster = new Cluster(nodes, List.of(ORDERS));
+new ClusterTopologyUpdater(cluster).start();
+
+// the same interfaces as standalone
+Producer producer = new ClusterProducer(cluster);
+Consumer consumer = new ClusterConsumer(cluster);`}},
+  pipe: {file: 'Routing', tabs: {
+    Kotlin: `val source = PipeSource(outbox, DatabaseConsumer(appDb))
+val europe = PipeTarget(ordersEu, ClusterProducer(euCluster))
+val options = QueuePipeOptions.AS_IS_DEFAULT.copy(
+    receiveOptions = ReceiveOptions(filter = REGION eq "eu"))
+
+QueueWorker(QueuePipe.asIs(source, europe, options)).start()`,
+    Java: `var source = new PipeSource<>(outbox, new DatabaseConsumer(appDb));
+var europe = new PipeTarget<>(ordersEu, new ClusterProducer(euCluster));
+var options = QueuePipeOptions.builder()
+    .receiveOptions(ReceiveOptions.builder().filter(eq(REGION, "eu")).build())
+    .build();
+
+new QueueWorker(QueuePipe.asIs(source, europe, options)).start();`}},
+  install: {file: '', plain: true, tabs: {
+    'Gradle (Kotlin)': `implementation("io.github.vgv:kolbasa:${V}")`,
+    'Gradle (Groovy)': `implementation "io.github.vgv:kolbasa:${V}"`,
+    Maven: `<dependency>
+    <groupId>io.github.vgv</groupId>
+    <artifactId>kolbasa</artifactId>
+    <version>${V}</version>
+</dependency>`}}
+};
+
+const esc = s => s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const RX = /("(?:[^"\\]|\\.)*")|(\/\/.*)|(@\w+)|\b(val|var|fun|new|return|if|else|null|true|false|class|object|private|final|void|for|in|is|this|override|static|public)\b|\b(\d+(?:\.\d+)?)\b|(?<=[(,]\s*)([a-z]\w*)(?=\s*=(?!=))|\b([A-Z]\w*)\b|\b([a-z_]\w*)(?=\s*\()|(?<=\.)([a-z_]\w*)\b/g;
+const hl = (src, plain) => {
+  if (plain) return esc(src);
+  let out = '', last = 0, m;
+  RX.lastIndex = 0;
+  while ((m = RX.exec(src))) {
+    out += esc(src.slice(last, m.index));
+    const cls = m[1] ? 's' : m[2] ? 'c' : m[3] ? 'a' : m[4] ? 'k' : m[5] ? 'n' : m[6] ? 'p' : m[7] ? 't' : m[8] ? 'f' : 'p';
+    out += `<span class="tk-${cls}">${esc(m[0])}</span>`;
+    last = RX.lastIndex;
+  }
+  return out + esc(src.slice(last));
+};
+
+let lang = 'Kotlin';
+try { lang = localStorage.getItem('kolbasa-lang') || 'Kotlin'; } catch (e) {}
+
+const boxes = [...document.querySelectorAll('[data-code]')];
+const paint = box => {
+  const spec = CODE[box.dataset.code], names = Object.keys(spec.tabs);
+  const cur = box.dataset.cur && names.includes(box.dataset.cur) ? box.dataset.cur : (names.includes(lang) ? lang : names[0]);
+  box.dataset.cur = cur;
+  const plain = !!spec.plain;
+  box.innerHTML = `<div class="codehead" role="tablist">${names.map(n => `<button class="tab" role="tab" type="button" aria-selected="${n === cur}" data-tab="${esc(n)}">${esc(n)}</button>`).join('')}<span class="file">${spec.file ? esc(spec.file + (cur === 'Java' ? '.java' : '.kt')) : ''}</span><button class="copy" type="button" data-copy>Copy</button></div><pre><code>${hl(spec.tabs[cur], plain)}</code></pre>`;
+};
+const paintAll = () => boxes.forEach(b => { if (!CODE[b.dataset.code].plain) delete b.dataset.cur; paint(b); });
+paintAll();
+
+const copyText = async (text, btn) => {
+  try { await navigator.clipboard.writeText(text); btn.textContent = 'Copied'; }
+  catch (e) { btn.textContent = 'Select and copy'; }
+  setTimeout(() => { btn.textContent = 'Copy'; }, 1500);
+};
+
+document.addEventListener('click', e => {
+  const tab = e.target.closest('[data-tab]');
+  if (tab) {
+    const box = tab.closest('[data-code]'), name = tab.dataset.tab;
+    if (name === 'Kotlin' || name === 'Java') {
+      lang = name;
+      try { localStorage.setItem('kolbasa-lang', lang); } catch (err) {}
+      paintAll();
+    } else { box.dataset.cur = name; paint(box); }
+    return;
+  }
+  const cp = e.target.closest('[data-copy]');
+  if (cp) { const box = cp.closest('[data-code]'); copyText(CODE[box.dataset.code].tabs[box.dataset.cur], cp); }
+});
+
+const shl = src => src.split('\n').map(line => esc(line)
+  .replace(/^(\S+)/, '<span class="tk-f">$1</span>')
+  .replace(/(\s)(-{1,2}[\w-]+)(=?)/g, '$1<span class="tk-k">$2</span>$3')
+  .replace(/(https?:\/\/\S+)/g, '<span class="tk-s">$1</span>')).join('\n');
+const cmdEl = document.getElementById('cmd'); cmdEl.innerHTML = shl(cmdEl.textContent);
+document.getElementById('cmdcopy').addEventListener('click', e => copyText(document.getElementById('cmd').textContent, e.currentTarget));
+
+/* live queue simulation: one slow step at a time; the matching stage on the right lights up */
+const S = {ready: 'waiting', flight: 'taken by a worker', deleted: 'done, deleted', dlq: 'to dead-letter'};
+const KINDS = ['welcome:user/', 'receipt:order/', 'reset:user/', 'digest:user/'];
+const MAX = 6, TRIES = 3;
+let nextId = 1041, beat = 0, seed = 7, rows = [], dlqCount = 0, act = null;
+const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+const mk = () => { const id = nextId++; return {id, state: 'ready', tries: 0, data: KINDS[id % 4] + (4000 + Math.floor(rnd() * 5000)), poison: id % 7 === 4}; };
+for (let i = 0; i < 3; i++) rows.push(mk());
+const send = () => { const r = mk(); r.fresh = true; rows.push(r); act = {kind: 'send', id: r.id}; };
+const receive = () => {
+  const r = rows.find(x => x.state === 'ready');
+  r.state = 'flight'; r.tries++; act = {kind: 'recv', id: r.id};
+};
+const finish = () => {
+  const r = rows.find(x => x.state === 'flight');
+  if (!r.poison) { r.state = 'deleted'; r.leaving = true; act = {kind: 'del', id: r.id}; }
+  else if (r.tries < TRIES) { r.state = 'ready'; r.retried = true; act = {kind: 'retry', id: r.id, left: TRIES - r.tries}; }
+  else { r.state = 'dlq'; r.leaving = true; dlqCount++; act = {kind: 'dlq', id: r.id}; }
+};
+const step = () => {
+  rows = rows.filter(r => !r.leaving);
+  rows.forEach(r => { r.fresh = false; });
+  const a = beat++ % 3;
+  const flight = rows.some(r => r.state === 'flight'), ready = rows.some(r => r.state === 'ready');
+  let want = ['send', 'recv', 'fin'][a];
+  if (want === 'send' && rows.length >= MAX) want = flight ? 'fin' : 'recv';
+  if (want === 'recv' && !ready) want = flight ? 'fin' : 'send';
+  if (want === 'fin' && !flight) want = ready ? 'recv' : 'send';
+  if (want === 'send') send(); else if (want === 'recv') receive(); else finish();
+};
+const tbody = document.getElementById('rows'), lifeEl = document.getElementById('life');
+const label = r => r.state === 'ready' && r.retried ? `waiting, try ${r.tries + 1}/${TRIES}` : S[r.state];
+const render = () => {
+  tbody.innerHTML = rows.map(r => { const cur = act && act.id === r.id; return `<tr class="${cur ? 'hot' : ''}${r.fresh ? ' new' : ''}${r.leaving ? ' gone' : ''}"><td${cur ? ' class="cur"' : ''}>${r.id}</td><td class="d">${esc(r.data)}</td><td><span class="st ${r.state === 'ready' && r.retried ? 'retry' : r.state}">${esc(label(r))}</span></td></tr>`; }).join('') + '<tr><td colspan="3"></td></tr>'.repeat(Math.max(0, MAX - rows.length));
+  lifeEl.querySelectorAll('li').forEach(li => {
+    const on = act && li.classList.contains(act.kind);
+    li.classList.toggle('on', !!on);
+    let em = li.querySelector('em');
+    if (!em) { em = document.createElement('em'); li.appendChild(em); }
+    em.textContent = on ? `row ${act.id}${act.kind === 'retry' ? ` · ${act.left} ${act.left === 1 ? 'try' : 'tries'} left` : ''}` : '';
+  });
+  document.getElementById('c-dlq').textContent = dlqCount;
+};
+step();
+render();
+
+const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+let running = !still, timer = null;
+const liveBtn = document.getElementById('live');
+const setLive = () => {
+  liveBtn.querySelector('span').textContent = running ? 'live' : 'paused';
+  liveBtn.querySelector('i').style.background = running ? '#4cc38a' : '#737373';
+  liveBtn.setAttribute('aria-pressed', String(running));
+  clearInterval(timer);
+  if (running) timer = setInterval(() => { if (!document.hidden) { step(); render(); } }, 3200);
+};
+liveBtn.addEventListener('click', () => { running = !running; setLive(); });
+setLive();
+}
+
+/* grow: one database -> cluster, same code */
+{
+const root = document.getElementById('growx'), svg = document.getElementById('gxsvg'), codeEl = document.getElementById('gxcode'), cap = document.getElementById('gxcap');
+const CODEX = {
+  one: ['val producer: Producer = DatabaseProducer(dataSource)', 'val consumer: Consumer = DatabaseConsumer(dataSource)'],
+  cluster: ['val producer: Producer = ClusterProducer(cluster)', 'val consumer: Consumer = ClusterConsumer(cluster)']
+};
+const SAME = ['producer.send(ORDERS, order)', 'consumer.receive(ORDERS)?.let { handle(it) }'];
+const CAPS = {
+  one: 'Day one: one PostgreSQL. Already run it? Then all you need is a connection to it.',
+  cluster: 'As the product grows: the same queue over up to 1024 shards on many servers.'
+};
+const esc3 = t => t.replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'}[c]));
+const kw = t => esc3(t).replace(/\b(val)\b/g, '<b>$1</b>').replace(/\b(DatabaseProducer|DatabaseConsumer|ClusterProducer|ClusterConsumer)\b/g, '<em>$1</em>');
+const showCode = (m, flash) => {
+  codeEl.innerHTML = CODEX[m].map(l => `<span class="ln chg${flash ? ' flash' : ''}">${kw(l)}</span>`).join('')
+    + '<span class="ln"> </span>'
+    + SAME.map(l => `<span class="ln keep">${kw(l)}<i>unchanged</i></span>`).join('');
+};
+const NODES = [
+  {one: ['PostgreSQL', 'q_orders'], cl: ['node A', 'shards 0–341']},
+  {one: ['', ''], cl: ['node B', 'shards 342–682']},
+  {one: ['', ''], cl: ['node C', 'shards 683–1023']}
+];
+const POS = {one: [{y: 150, s: 1.15, o: 1, f: .8}, {y: 150, s: 1.15, o: 0, f: .8}, {y: 150, s: 1.15, o: 0, f: .8}], cluster: [{y: 52, s: .78, o: 1, f: .26}, {y: 150, s: .78, o: 1, f: .26}, {y: 248, s: .78, o: 1, f: .26}]};
+const CX = 400, SRC = {x: 168, y: 150}, CW = 150, CH = 78;
+let mode = 'one', from = POS.one, to = POS.one, t0 = 0, dots = [], lastSpawn = 0, sd = 5;
+const rr = () => (sd = sd * 16807 % 2147483647) / 2147483647;
+const ease = f => f < .5 ? 2 * f * f : 1 - ((-2 * f + 2) ** 2) / 2;
+const TR = 750;
+/* disk fill drains (or refills) a little after the servers move, so the change reads on its own */
+const cur = now => { const f = ease(Math.min(1, Math.max(0, (now - t0) / TR))), g = ease(Math.min(1, Math.max(0, (now - t0 - 250) / 1400))); return from.map((a, i) => ({y: a.y + (to[i].y - a.y) * f, s: a.s + (to[i].s - a.s) * f, o: a.o + (to[i].o - a.o) * f, f: a.f + (to[i].f - a.f) * g})); };
+const cyl = (n, p) => {
+  const w = CW, h = CH, ry = 12, lab = mode === 'one' ? n.one : n.cl;
+  const body = `M${-w / 2},${-h / 2} v${h} a${w / 2},${ry} 0 0 0 ${w},0 v${-h}`, yl = h / 2 - p.f * h, lw = w / 2 - 1;
+  return `<g transform="translate(${CX} ${p.y}) scale(${p.s})" opacity="${p.o}">`
+    + `<path d="${body}" class="gx-db" fill="var(--bg)" stroke="none"/>`
+    + `<path d="M${-lw},${yl} V${h / 2} a${lw},${ry} 0 0 0 ${2 * lw},0 V${yl} Z" class="gx-liq"/>`
+    + `<ellipse cx="0" cy="${yl}" rx="${lw}" ry="${ry - 1}" class="gx-lt"/>`
+    + `<path d="${body}" class="gx-out"/>`
+    + `<ellipse cx="0" cy="${-h / 2}" rx="${w / 2}" ry="${ry}" class="gx-top"/>`
+    + `<text x="0" y="6" class="gx-n" text-anchor="middle">${lab[0]}</text>`
+    + `<text x="0" y="26" class="gx-s" text-anchor="middle">${lab[1]}</text></g>`;
+};
+const draw = now => {
+  const P = cur(now);
+  const wires = P.map(p => p.o > .02 ? `<path d="M${SRC.x},${SRC.y} C${SRC.x + 70},${SRC.y} ${CX - CW / 2 * p.s - 80},${p.y} ${CX - CW / 2 * p.s},${p.y}" class="gx-w" opacity="${p.o}"/>` : '').join('');
+  const svc = `<rect x="16" y="112" width="152" height="76" rx="12" class="gx-svc"/><text x="92" y="145" class="gx-n" text-anchor="middle">your service</text><text x="92" y="166" class="gx-s" text-anchor="middle">same code</text>`;
+  const ds = dots.map(d => {
+    const p = P[d.node], ex = CX - CW / 2 * p.s, f = Math.min(1, (now - d.t) / 900), e = ease(f);
+    /* follow the same cubic curve the wire is drawn with */
+    const u = 1 - e, b0 = u * u * u, b1 = 3 * u * u * e, b2 = 3 * u * e * e, b3 = e * e * e;
+    const x = b0 * SRC.x + b1 * (SRC.x + 70) + b2 * (ex - 80) + b3 * ex;
+    const y = b0 * SRC.y + b1 * SRC.y + b2 * p.y + b3 * p.y;
+    return `<circle cx="${x}" cy="${y}" r="7" class="gx-dot" opacity="${f < 1 ? 1 : Math.max(0, 1 - (now - d.t - 900) / 250)}"/>`;
+  }).join('');
+  svg.innerHTML = wires + svc + NODES.map((n, i) => cyl(n, P[i])).join('') + ds;
+};
+const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const setMode = m => {
+  if (m === mode) return;
+  const now = performance.now();
+  from = cur(now); to = POS[m]; t0 = still ? now - TR : now; mode = m;
+  root.querySelectorAll('[data-gm]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.gm === m)));
+  cap.textContent = CAPS[m];
+  showCode(m, true);
+  draw(now);
+};
+root.querySelectorAll('[data-gm]').forEach(b => b.addEventListener('click', () => setMode(b.dataset.gm)));
+showCode('one', false); cap.textContent = CAPS.one;
+const loop = now => {
+  if (!document.hidden) {
+    if (!still && now - lastSpawn > 480) { lastSpawn = now; dots.push({t: now, node: mode === 'one' ? 0 : Math.floor(rr() * 3)}); }
+    dots = dots.filter(d => now - d.t < 1200);
+    draw(now);
+  }
+  requestAnimationFrame(loop);
+};
+draw(performance.now());
+requestAnimationFrame(loop);
+}
+</script>
+</body>
+</html>

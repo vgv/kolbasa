@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kolbasa changelog</title>
+<meta name="description" content="Every kolbasa release with a link to its changes: breaking changes, schema notes, additions, changes and fixes, with an upgrade helper.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="kolbasa changelog">
+<meta property="og:description" content="Every kolbasa release with a link to its changes: breaking changes, schema notes, additions, changes and fixes, with an upgrade helper.">
+<meta property="og:url" content="changelog.html">
+<meta property="og:image" content="og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='28' fill='%230f1b2d'/%3E%3Cg transform='translate(64 64) scale(1.25) translate(-64 -64)'%3E%3Cpath d='M78.90 35.68A32 32 0 1 1 49.10 35.68' fill='none' stroke='%23fff' stroke-width='5' stroke-linecap='round'/%3E%3Ccircle cx='94.43' cy='54.11' r='10.5' fill='%23fff'/%3E%3Ccircle cx='82.81' cy='89.89' r='10.5' fill='%23fff'/%3E%3Ccircle cx='45.19' cy='89.89' r='10.5' fill='%23fff'/%3E%3Ccircle cx='33.57' cy='54.11' r='10.5' fill='%23fff'/%3E%3Ccircle cx='64.00' cy='32.00' r='10.5' fill='%23f0642a'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE  developer to developer: what changed, what breaks, what to do
+   IDEA   a release ledger: every version a dated entry, breaking changes flagged like a red stamp
+   PICTURE the upgrade helper: pick the version you run, see exactly what stands between you and the latest
+   COLOUR same as kolbasa: black band, white/near-black ground, terracotta for breaking, green for fixes
+   TYPE   Onest for prose, JetBrains Mono for versions, classes and options
+   LAYOUT nav, title + upgrade helper on the band, then a version rail beside the release list */
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#0a0a0a);--ink:light-dark(#0a0a0a,#ededed);--mute:light-dark(#404040,#b8b8b8);
+--line:light-dark(#e5e5e5,#262626);--soft:light-dark(#f5f5f5,#141414);
+--band:#0f1b2d;--bandmute:#b8c2d1;--brand:#f0642a;
+--brk:light-dark(#c2410c,#ff8f6b);--ok:light-dark(#1f8a5b,#4cc38a);--add:light-dark(#1d4ed8,#8ab4ff);--sch:light-dark(#7c3aed,#c4a5ff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:76px;scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Onest,system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+h1,h2,h3{letter-spacing:-.01em;line-height:1.14;margin:0;text-wrap:balance}
+h1{font-size:clamp(34px,5vw,52px);font-weight:700}
+p{margin:0}
+code{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:.86em;overflow-wrap:anywhere;padding:1px 5px;border-radius:5px;background:var(--soft);box-shadow:inset 0 0 0 1px var(--line)}
+.wrap{max-width:1240px;margin:0 auto}
+.band{padding-block:clamp(36px,5vw,72px);padding-inline:max(5vw,16px)}
+nav{position:sticky;top:0;z-index:5;background:var(--band);color:#fff;padding:12px max(5vw,16px)}
+nav .wrap{display:flex;align-items:center;gap:24px;flex-wrap:wrap}
+.logo{font:700 24px Onest,sans-serif;text-decoration:none;display:inline-flex;align-items:center;gap:10px}
+.logo svg{width:30px;height:30px;flex:none}.logo small{font:600 15px "JetBrains Mono",monospace;color:var(--brand)}
+.links{display:flex;gap:22px;flex-wrap:wrap;margin-left:auto;font-size:16px}
+.links a{text-decoration:none;color:var(--bandmute)}.links a.gh{display:inline-flex;align-items:center;gap:7px}.links a.gh svg{width:18px;height:18px;flex:none}.links a:hover{color:#fff}
+a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #8f8f8f;outline-offset:2px}
+.hero{background:radial-gradient(ellipse 70% 80% at 0% 100%,rgba(51,103,145,.35),transparent 70%),var(--band);color:#fff}
+.hero .top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:32px 56px;align-items:end}
+.lead{font-size:clamp(17px,1.6vw,20px);color:var(--bandmute);max-width:52ch;margin-top:16px}
+.latest{display:inline-flex;gap:10px;align-items:center;margin-top:20px;font:600 15px "JetBrains Mono",monospace;color:#fff}
+.latest span{color:var(--bandmute);font-family:Onest,sans-serif;font-weight:400}
+.up{background:#111;border:1px solid #24344c;border-radius:14px;padding:20px 22px}
+.up label{display:block;font-size:15px;color:var(--bandmute);margin-bottom:8px}
+.uprow{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+select,input[type=search]{font:500 16px Onest,sans-serif;min-height:44px;border-radius:8px;padding:0 12px}
+.up select{-webkit-appearance:none;appearance:none;min-width:220px;padding:0 40px 0 14px;color:#fff;border:1px solid #404040;font-family:"JetBrains Mono",monospace;cursor:pointer;background:#1c1c1c url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23c4c4c4' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 14px center}
+.up select option{background:#1c1c1c;color:#fff}
+.up .arrow{color:var(--bandmute);font:600 15px "JetBrains Mono",monospace}
+.sum{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:16px}
+.sum div{background:#1a1a1a;border-radius:10px;padding:10px 12px}
+.sum b{display:block;font:700 26px Onest,sans-serif;line-height:1.1}
+.sum span{font-size:13px;color:#a3a3a3}
+.sum .b b{color:#ff8f6b}.sum .s b{color:#c4a5ff}
+.upnote{font-size:14px;color:#a3a3a3;margin-top:12px}
+.upnote button{background:none;border:0;color:#fff;text-decoration:underline;text-decoration-color:var(--brand);text-underline-offset:3px;font:inherit;cursor:pointer;padding:0}
+.body{display:grid;grid-template-columns:200px minmax(0,1fr);gap:clamp(28px,4vw,56px);align-items:start}
+.rail{position:sticky;top:84px;max-height:calc(100vh - 100px);overflow:auto;font:14px "JetBrains Mono",monospace}
+.rail a{display:flex;justify-content:space-between;gap:8px;padding:5px 10px;border-radius:6px;text-decoration:none;color:var(--mute)}
+.rail a:hover{background:var(--soft);color:var(--ink)}
+.rail a.dim{opacity:.35}
+.rail a i{font-style:normal;color:var(--brk);font-weight:600}
+.tools{display:flex;gap:12px 16px;flex-wrap:wrap;align-items:center;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--mute);font:500 15px Onest,sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:8px}
+.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chip i{width:9px;height:9px;border-radius:50%;display:block}
+.tools input{flex:1 1 220px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.count{color:var(--mute);font-size:15px;width:100%}
+.rel{padding:32px 0;border-bottom:1px solid var(--line)}
+.rel[hidden]{display:none}
+.rh{display:flex;align-items:baseline;gap:8px 16px;flex-wrap:wrap}
+.rh h2{font:700 26px "JetBrains Mono",monospace;letter-spacing:-.02em}
+.rh h2 a{text-decoration:none}.rh h2 a:hover{text-decoration:underline;text-decoration-color:var(--brand)}
+.rh time{color:var(--mute);font-size:15px;white-space:nowrap}
+.rh .pr{font:14px "JetBrains Mono",monospace;color:var(--mute);text-decoration-color:var(--line)}
+.rh .tag{font:600 12px Onest,sans-serif;padding:3px 9px;border-radius:5px;background:color-mix(in srgb,var(--brk) 16%,transparent);color:var(--brk)}
+.hl{font-size:19px;font-weight:500;margin-top:10px;max-width:70ch}
+.items{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:10px}
+.items li{display:grid;grid-template-columns:92px minmax(0,1fr);gap:14px;align-items:baseline;color:var(--mute);max-width:86ch}
+.items li[hidden]{display:none}
+.items .txt>span{display:block}.items .txt>*+*{margin-top:8px}
+.items pre{margin:0;padding:10px 14px;border:1px solid var(--line);border-radius:8px;background:var(--soft);overflow-x:auto}
+.items pre code{padding:0;background:none;box-shadow:none;font-size:13px;line-height:1.6;overflow-wrap:normal;white-space:pre}
+.k{font:600 12px Onest,sans-serif;text-transform:uppercase;letter-spacing:.06em;justify-self:start;padding:2px 8px;border-radius:5px;white-space:nowrap}
+.k.breaking{color:var(--brk);background:color-mix(in srgb,var(--brk) 14%,transparent)}
+.k.schema{color:var(--sch);background:color-mix(in srgb,var(--sch) 14%,transparent)}
+.k.added{color:var(--add);background:color-mix(in srgb,var(--add) 14%,transparent)}
+.k.changed{color:var(--mute);background:var(--soft)}
+.k.fixed{color:var(--ok);background:color-mix(in srgb,var(--ok) 14%,transparent)}
+.items li.breaking{color:var(--ink)}
+mark{background:color-mix(in srgb,var(--brand) 30%,transparent);color:inherit;border-radius:3px}
+.empty{padding:40px 0;color:var(--mute)}
+.src{color:var(--mute);font-size:15px;margin-top:28px}
+footer{padding:32px max(5vw,16px);font-size:15px;color:var(--mute);border-top:1px solid var(--line)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}
+footer a{text-decoration:none}footer a:hover{color:var(--ink)}footer .end{flex-basis:100%;margin-top:6px;padding-top:16px;border-top:1px solid var(--line)}
+@media(max-width:900px){.hero .top,.body{grid-template-columns:minmax(0,1fr)}.rail{display:none}}
+@media(max-width:600px){.links{display:none}.sum{grid-template-columns:repeat(2,minmax(0,1fr))}.items li{grid-template-columns:minmax(0,1fr);gap:4px}footer .end{margin-left:0}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+
+<nav><div class="wrap">
+  <a class="logo" href="index.html#top"><svg viewBox="0 0 128 128" aria-hidden="true"><circle cx="64" cy="64" r="57" fill="none" stroke="currentColor" stroke-width="9"/><path d="M78.90 35.68A32 32 0 1 1 49.10 35.68" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><circle cx="94.43" cy="54.11" r="10.5" fill="currentColor"/><circle cx="82.81" cy="89.89" r="10.5" fill="currentColor"/><circle cx="45.19" cy="89.89" r="10.5" fill="currentColor"/><circle cx="33.57" cy="54.11" r="10.5" fill="currentColor"/><circle cx="64.00" cy="32.00" r="10.5" fill="#f0642a"/></svg><span>kolbasa <small>/ changelog</small></span></a>
+  <div class="links"><a href="index.html">kolbasa</a><a href="docs/architecture.html">Docs</a><a href="butcher.html">Butcher</a><a class="gh" href="https://github.com/vgv/kolbasa/blob/main/CHANGELOG.md"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.870 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a></div>
+</div></nav>
+
+<header class="hero band" id="top"><div class="wrap top">
+  <div>
+    <h1>Changelog</h1>
+    <p class="lead">Every kolbasa release: what was added, what changed, what was fixed, and what you need to do when you upgrade.</p>
+    <div class="latest" id="latest"></div>
+  </div>
+  <div class="up">
+    <label for="from">Upgrading? Pick the version you run now</label>
+    <div class="uprow"><select id="from"></select><span class="arrow" id="to"></span></div>
+    <div class="sum" id="sum"></div>
+    <p class="upnote" id="upnote"></p>
+  </div>
+</div></header>
+
+<main class="band"><div class="wrap body">
+  <aside class="rail" id="rail" aria-label="Versions"></aside>
+  <div>
+    <div class="tools">
+      <div class="chips" id="chips" role="group" aria-label="Show only"></div>
+      <div class="count" id="count" aria-live="polite"></div>
+    </div>
+    <div id="list"></div>
+    <p class="src">Source: <a href="https://github.com/vgv/kolbasa/blob/main/CHANGELOG.md">CHANGELOG.md</a> in the kolbasa repository. Each release links to its changes since the previous one.</p>
+  </div>
+</div></main>
+
+<footer><div class="wrap">
+  <a href="index.html">kolbasa</a>
+  <a href="docs/architecture.html">Docs</a>
+  <a href="butcher.html">Butcher</a>
+  <a href="https://github.com/vgv/kolbasa">GitHub</a>
+  <a href="https://central.sonatype.com/artifact/io.github.vgv/kolbasa">Maven Central</a>
+  <span class="end">Apache License 2.0</span>
+</div></footer>
+
+<script>
+{
+/* b breaking · s schema · a added · c changed · f fixed. `x` marks code. */
+/* REL:BEGIN */
+const REL = [
+ {v:"0.243.0", h:"The `mod` filter condition.", i:[
+  ["a", "The `mod` filter condition for integer meta-fields: `USER_ID mod 10 eq 3` receives only the messages where `mod(user_id, 10) = 3`, for example to split a queue between several consumers. From Java, use `Filter.mod(USER_ID, 10, 3)`."]
+ ]},
+ {v:"0.242.0", h:"Commands to set up a cluster. `ClusterAdmin` takes the nodes by id. `butcher` takes the config with `-c`.", i:[
+  ["b", "`ClusterAdmin` takes the nodes by id: `Map<NodeId, DataSource>` instead of a list. Every method checks that each node has the id it is listed under. A node without an id throws `NodesNotInitializedException`, a node with another id throws `NodeIdMismatchException`. To give the new nodes their ids, call `initCluster()` or `initNodes()`:\n```kotlin\nval admin = ClusterAdmin(mapOf(NodeId(\"node-01\") to node01, NodeId(\"node-02\") to node02))\nadmin.initCluster()\n```"],
+  ["b", "`ClusterAdminHelpers` is removed. Every `ClusterAdmin` method first checks that all nodes can be reached, and throws `NodesUnreachableException` if not. `initNodes()` gives the new nodes their ids."],
+  ["b", "`ClusterAdmin.createOrRepairShardMap()` is replaced by two methods: `initShards()` creates the shard map, and `syncShards()` brings its copies up to date."],
+  ["b", "Renamed `ClusterAdmin` methods: `planNodesDrain` is now `planDrainNodes`, `findOrphanTables` is now `checkOrphanTables`, `rebalance` is now `rebalanceCluster`."],
+  ["b", "`NodeIdMismatchException.nodesWithoutId` is now `nodesWithEmptyTable`."],
+  ["b", "`butcher`: the config file goes before the command, with `-c` or `--config`: `butcher -c cluster.conf check-cluster`. Before, it came after the command."],
+  ["b", "`butcher`: commands don't give a new node its id anymore. Run `init-cluster` or `init-nodes` first: the other commands refuse a node without an id."],
+  ["b", "`butcher`: `create-or-repair-shard-map` is replaced by `init-shards`, which creates the shard map, and `sync-shards`, which brings its copies up to date."],
+  ["b", "`butcher`: the `find-orphans` check of `check-cluster` is now `orphan-tables`."],
+  ["b", "`butcher`: `check-cluster` exits with code 2 when a check finds something. Before, it exited with 0."],
+  ["a", "`ClusterAdmin.initCluster()` sets up a cluster, or brings it up to date: it gives the new nodes their ids and creates the shard map. `planInitCluster()` shows what it would do, and names the nodes that already hold messages. The steps are methods too: `initNodes()` and `initShards()`, each with its plan, and `syncShards()`."],
+  ["a", "`ClusterAdmin.checkCluster()` runs all the checks, or only the `ClusterCheck`s you pass. `CheckResult` tells which checks found something."],
+  ["a", "`butcher`: the `init-cluster`, `init-nodes`, `init-shards` and `sync-shards` commands. `--help` groups the commands in five sections."],
+  ["c", "A shard that has no row on any node, for example in a new cluster, gets a node so that the shards are spread evenly over the nodes. Before, the node was random."],
+  ["c", "`ClusterAdmin.checkCluster()` and `butcher check-cluster` throw `ShardsNotInitializedException` when no node has a shard map: there is nothing to check yet."],
+  ["f", "A new node could get the bucket of a removed node while that node's messages were still in the cluster. Then message ids could repeat, and a later shard move could lose messages. Now a new node never gets a bucket that messages still have ids from."]
+ ]},
+ {v:"0.241.0", h:"A copy of the shard map on every node. Upgrade to 0.240.0 first.", i:[
+  ["b", "Upgrade to 0.240.0 first, then to this release. 0.240.0 adds the `revision` column to `q__shard`, and this release doesn't. Without the column, every topology update fails with `Can't read or update q__shard on node …`."],
+  ["b", "`NodeId` is no longer a data class, so `copy()` and destructuring are gone. Write `NodeId(newId)` and `nodeId.id` instead."],
+  ["s", "Every node of a cluster keeps its own copy of the shard map in `q__shard`, and for every shard the row with the newest `revision` wins. The next topology update creates `q__shard` on the nodes that have none and copies the rows there. Nothing is needed from you."],
+  ["a", "`ClusterAdmin.checkShardMap()` returns a `ShardMapResult`: how the copies of the shard map differ, the shards that have no row on any node, rows of shards that don't exist, and owners that are not in the node list. `CheckResult` has it as `shardMap`."],
+  ["a", "`ClusterAdmin.createOrRepairShardMap()` creates the shard map of a new cluster, or brings its copies up to date, as an application does on every topology update."],
+  ["a", "`butcher`: the `shard-map` check of `check-cluster`, and the `create-or-repair-shard-map` command."],
+  ["c", "A topology update reads the rows of a node's shard map only when their md5 differs from the map the application already has."],
+  ["c", "A topology update that fails only at its last step, writing rows to a node's copy of the shard map, keeps the new topology in use. The error still goes to the `TopologyUpdateErrorHandler` as `UpdateFailed`, and the next update tries that node again."],
+  ["c", "A shard that has no row on any node gets a random node with the oldest revision, `1970-01-01 00:00:00+00`, so a real row that turns up later on any node wins over it. Before, a missing shard got the time of the update."],
+  ["c", "`prepareMigration`, `moveData`, `finalizeMigration`, `rebalanceCluster` and `drainNodes` throw `ClusterOperationException.IncompleteShardMapException` when a node has no `q__shard` or a shard has no row on any node. `butcher` refuses before it asks."]
+ ]},
+ {v:"0.240.0", h:"The first version of this changelog, nothing that changes kolbasa.", i:[]},
+ {v:"0.239.0", h:"Shard map revisions and a safer shard map lookup.", i:[
+  ["s", "The cluster shard map, `q__shard`, gets a `revision` column and a `q__shard_set_revision` trigger that sets it on every change. The next topology update adds both to an existing table, and its rows get the revision `1970-01-01 00:00:00+00`. Nothing is needed from you."],
+  ["c", "`butcher`: when `q__shard` on a node lacks some shards or can't be read, the error says so and names the node. Before, both said `Initialized shard table q__shard not found`."],
+  ["f", "A shard map that couldn't be read on a node, for example because of a network error, was taken for a missing one. If no other node had a complete map, the cluster built a new one with random nodes on the node with the smallest id, and messages went to other nodes than before. Now the update fails with the node's name, and the old topology stays."],
+  ["f", "A shard map with missing rows was ignored: the cluster built a new map on the node with the smallest id, with random nodes for every shard that wasn't there. Now the missing shards are added to the same map, and the other shards keep their nodes."]
+ ]},
+ {v:"0.238.0", h:"Library updates for the build and `butcher`, nothing that changes kolbasa.", i:[]},
+ {v:"0.237.0", h:"The trace context moves to the `trace_context` column.", i:[
+  ["b", "Queue tables need the `trace_context` column now: every send and receive uses it. `createOrUpdateQueues` has added it since 0.227.0. If you manage the queue tables yourself, add `trace_context varchar[]` before you upgrade."],
+  ["s", "The trace context of a message is written to and read from `trace_context`. The old `opentelemetry` column is no longer written or read: it stays for older releases and will be dropped in a later one. While old and new releases run side by side, a message sent by one and received by the other has no trace context, so its spans aren't linked."],
+  ["f", "A send with tracing on failed when a value of the trace context was longer than 1024 characters. Now there's no limit."]
+ ]},
+ {v:"0.236.0", h:"Failed schema statements in a cluster are reported and retried. `TopologyUpdateError` split into `UpdateFailed` and `SchemaFailed`.", i:[
+  ["b", "`TopologyUpdateError` is now a sealed class of two kinds: `UpdateFailed`, with the `cause` as before, and the new `SchemaFailed`. A `TopologyUpdateErrorHandler` that reads `error.cause` has to check for `UpdateFailed` first."],
+  ["a", "`Cluster.updateTopology()` returns a `ClusterSchemaResult`: what the schema did on every node."],
+  ["a", "The Spring Boot starter retries the schema at startup: `kolbasa.standalone.schema.startup-attempts` and `kolbasa.cluster.schema.startup-attempts` times, 5 by default, with `startup-retry-delay` between tries, 1 second by default. If the last try fails, the application doesn't start. Before, the standalone schema got two tries with no pause."],
+  ["f", "In a cluster, a schema statement that failed on a node was ignored: nothing was logged, and later updates didn't try it again, so the node stayed without the queue tables. Now the failure goes to `TopologyUpdateErrorHandler` as `SchemaFailed`, which logs a warning by default, and every next update tries again until all statements go through."],
+  ["f", "The Spring Boot starter started an application with `KolbasaClusterSettings` even when the queue tables couldn't be created on some nodes. Now the application doesn't start, and the error lists the failed statements with their nodes."]
+ ]},
+ {v:"0.235.0", h:"Spring Boot 4 starter.", i:[
+  ["a", "Spring Boot 4 starter, `io.github.vgv:kolbasa-spring-boot-4-starter`, for Spring Boot 4.0.0 or newer. Declare a `KolbasaStandaloneSettings` bean for queues in the application's own database, or a `KolbasaClusterSettings` bean for a cluster. The starter then creates the schema and the `Producer`, `Consumer`, `Mutator` and `Inspector` beans, and starts and stops your `QueueWorker` beans."],
+  ["a", "New docs page: [Spring Boot](docs/spring-boot.html)."],
+  ["a", "`Queue.withName()` and `Queue.withOptions()`: a copy of a queue with another name or other options."],
+  ["f", "With Gradle, an application on Kotlin 2.1 couldn't compile with kolbasa. The POMs declared `kotlin-stdlib` 2.3.21, the version of our compiler, Gradle raised the application's standard library to it, and a Kotlin 2.1 compiler can't read it. Now `kolbasa` and `kolbasa-opentelemetry` declare `kotlin-stdlib` 2.1.0, the oldest Kotlin they support."]
+ ]},
+ {v:"0.234.0", h:"`kolbasa-opentelemetry` works with OpenTelemetry 1.12 or newer.", i:[
+  ["c", "`kolbasa-opentelemetry` no longer depends on the OpenTelemetry instrumentation libraries, `opentelemetry-instrumentation-api` and `opentelemetry-instrumentation-api-incubator`. Its only dependency now is the core `opentelemetry-api`, 1.12.0 or newer, so it works with the OpenTelemetry version your application already has. Before, it required `opentelemetry-api` 1.66.0. The spans keep their names."]
+ ]},
+ {v:"0.233.0", h:"Async calls take any `Executor`.", i:[
+  ["b", "`Kolbasa.asyncExecutor` and `asyncExecutor` in `ProducerOptions`, `SendOptions` and `MutatorOptions` (and their builders) are an `Executor` now, not an `ExecutorService`. Setting them works as before, and any `Executor` fits, Spring's `TaskExecutor` too. Code that reads one as an `ExecutorService`, for example to shut down `Kolbasa.asyncExecutor`, has to keep its own reference instead."],
+  ["f", "The default `Kolbasa.asyncExecutor` thread lived as long as the JVM and kept what it took from the thread that started it, such as the context classloader. Under Spring Boot devtools, that kept the application from before a restart in memory. Now the thread ends after a minute without calls, and the next call starts a new one."]
+ ]},
+ {v:"0.232.0", h:"Metrics go through Micrometer instead of the Prometheus client.", i:[
+  ["b", "`PrometheusConfig` (package `kolbasa.telemetry.prometheus`) is replaced by `MetricsConfig` (package `kolbasa.telemetry.metrics`). `MetricsConfig.Config` takes a Micrometer `MeterRegistry` and has no default. Metrics need Micrometer 1.13.15 or newer: kolbasa doesn't bring it. To keep Prometheus, add `io.micrometer:micrometer-registry-prometheus` and pass its registry:\n```kotlin\nval registry = PrometheusMeterRegistry(PrometheusConfig.DEFAULT)\nKolbasa.metricsConfig = MetricsConfig.Config(registry)\n```"],
+  ["b", "`Kolbasa.prometheusConfig` is renamed to `metricsConfig`, and so is `prometheusConfig` in `ProducerOptions`, `ConsumerOptions`, `MutatorOptions` and their builders. `SweepHelper.sweep(connection, queue, limit, prometheusConfig)` takes a `MetricsConfig` now."],
+  ["b", "In Prometheus, `kolbasa_queue_size` is now `kolbasa_queue_size_bytes`. Update your dashboards and alerts. The other names stay the same, and every duration gets one more series, `_max`."],
+  ["a", "New docs page: [Metrics](docs/metrics.html). It replaces `Prometheus metrics.md`."],
+  ["f", "A producer or consumer that was no longer used stayed in a static SQL cache of up to 1000 entries, with its options and the metrics registry in them. Now each producer and consumer has its own cache, which goes away with it."]
+ ]},
+ {v:"0.231.0", h:"The shard strategy is set per `ClusterProducer`. `ProducerOptions.shard` removed.", i:[
+  ["b", "`Kolbasa.shardStrategy` is removed. Pass the strategy to the `ClusterProducer` constructor instead:\n```kotlin\nval producer = ClusterProducer(cluster, shardStrategy = ShardStrategy.Random)\n```\nFrom Java, pass the options too:\n```java\nvar producer = new ClusterProducer(cluster, ProducerOptions.DEFAULT, ShardStrategy.Random.INSTANCE);\n```\nThe default is still `ShardStrategy.ThreadLocalWithInterval()`."],
+  ["b", "`ProducerOptions.shard` and `ProducerOptions.Builder.shard()` are removed. Set `SendOptions.shard` for one call, or give the producer `ShardStrategy.Fixed(shard)` to send all its messages to one shard."]
+ ]},
+ {v:"0.230.0", h:"`ClusterTopologyUpdater` replaces `Cluster.initAndScheduleStateUpdate()`. Queues can be added to a `Cluster` without a restart.", i:[
+  ["b", "`Cluster.initAndScheduleStateUpdate()` is removed. Start a `ClusterTopologyUpdater` instead:\n```kotlin\nval updater = ClusterTopologyUpdater(cluster)\nupdater.start()\n```"],
+  ["b", "`Kolbasa.clusterStateUpdateConfig` and `ClusterStateUpdateConfig` are removed. Set the interval and the executor in `ClusterTopologyUpdaterOptions`."],
+  ["b", "`Cluster.updateStateOnce()` is renamed to `updateTopology()`, and `clusterStateUpdatedAtLeastOnce()` to `isInitialized()`."],
+  ["b", "The `Cluster` constructors need the queues: `Cluster(dataSources, queues)` or `Cluster(dataSourcesProvider, queuesProvider)`. Pass an empty list if you create the queue tables yourself. With changing nodes and fixed queues, write `Cluster({ currentNodes() }, { listOf(orders) })`."],
+  ["a", "`ClusterTopologyUpdater`, with `ClusterTopologyUpdaterOptions`: keeps the topology of a `Cluster` fresh on a schedule, until `close()`."],
+  ["a", "The queues of a `Cluster` can come from a `Supplier`. A queue added to it is created on every node by the next topology update, or at once by `updateTopology()`."],
+  ["f", "A node added to a running cluster didn't get the queue tables: they were created only at the first update of a `Cluster`. Now a new node or queue gets them on the next topology update."],
+  ["f", "A scheduled update that failed, for example while a node was down, stopped all later updates for good, and nothing was logged. Now the cluster keeps its last topology, the error goes to `TopologyUpdateErrorHandler`, which logs a warning through `System.Logger` by default, and the next update runs on time."]
+ ]},
+ {v:"0.229.0", h:"Prometheus metrics set per producer, consumer and mutator. `PrometheusConfig.Config.preciseStringSize` removed.", i:[
+  ["b", "`PrometheusConfig.Config.preciseStringSize` is removed. Drop the argument."],
+  ["a", "`prometheusConfig` in `ProducerOptions`, `ConsumerOptions` and `MutatorOptions`: metrics for one producer, consumer or mutator instead of the global `Kolbasa.prometheusConfig`. `PrometheusConfig.None` switches them off for that one."],
+  ["a", "`SweepHelper.sweep(connection, queue, limit, prometheusConfig)`: a sweep with its own metrics."],
+  ["a", "New docs pages: [Prometheus metrics](https://github.com/vgv/kolbasa/blob/main/docs/Prometheus%20metrics.md) and [SQL dump](docs/sql-dump.html)."],
+  ["c", "`Kolbasa.prometheusConfig` is read on every call and every sweep, so a change takes effect on the next call. Before, it had to be set before any other use of kolbasa, and later changes did nothing."],
+  ["c", "Several `PrometheusConfig.Config` objects over one registry share the same metrics. Before, the second one failed with `duplicate metric name`."],
+  ["c", "`kolbasa_producer_send_bytes` and `kolbasa_consumer_receive_bytes` count strings in UTF-8 bytes, as `preciseStringSize = true` did. Before, the default counted characters, so with non-ASCII data the values grow."],
+  ["c", "SQL dump records show the queue and, in a cluster, the node. Durations have microseconds, for example `0.412ms`."],
+  ["c", "The SQL dump prints the retention cleanup of a DLQ or archive under the main queue, as a step of its sweep. Register the main queue to see it."],
+  ["f", "`SqlDumpConfig.Builder.queue(queue)` without any `StatementKind` threw. Now it prints every statement of the queue."],
+  ["f", "`SqlDumpConfig.Builder.build()` shared its map with the built config, so later builder calls changed a config that was already built. Now they don't."],
+  ["f", "`Rows:` in a `PRODUCER_INSERT` dump record counted skipped duplicates too. Now it counts only the inserted rows."]
+ ]},
+ {v:"0.228.0", h:"PostgreSQL JDBC driver 42.7.14.", i:[
+  ["c", "`kolbasa` depends on the PostgreSQL JDBC driver 42.7.14, up from 42.7.13."]
+ ]},
+ {v:"0.227.0", h:"`QueuePipe` factories take `PipeSource` and `PipeTarget`. `Filter.nativeSql` patterns are no longer `MessageFormat` patterns.", i:[
+  ["b", "`QueuePipe.asIs`, `map`, `flatMap` and `mapBatch` take a source and a target instead of four arguments: write `PipeSource(from, consumer)` and `PipeTarget(to, producer)` in place of `from, consumer, to, producer`."],
+  ["b", "`Filter.nativeSql` no longer reads the pattern as a `java.text.MessageFormat` pattern. If you doubled single quotes (`''`) to get one, write one now."],
+  ["s", "`createOrUpdateQueues` adds a `trace_context` column to existing queue tables, and new tables get it too. It is the column dropped in 0.226.0, now without a length limit. Nothing reads or writes it yet, and adding it doesn't rewrite the table."],
+  ["f", "With `PartialInsert.PROHIBITED`, when a chunk failed outside PostgreSQL, for example in the serializer, the chunks before it were saved anyway, though `SendResult` said all messages failed. Now nothing is saved."],
+  ["f", "With `PartialInsert.PROHIBITED`, a send that PostgreSQL rejected in `ConnectionAwareDatabaseProducer` aborted your whole transaction, so every later statement failed. Now the failed messages are rolled back to a savepoint, and your transaction stays usable."],
+  ["f", "A `Filter.nativeSql` pattern with a string literal, for example `{0}::text like '1%'`, lost its quotes and failed in PostgreSQL. Now only `{0}`, `{1}` and so on are replaced, and the rest goes into SQL as written."],
+  ["f", "A filter like `EVENT_TIME eq x` on an `InstantField` could miss the message sent with the same `x`, if `x` had nanoseconds: the sent value was cut to microseconds, the filter value was rounded. Now both are cut."],
+  ["f", "A mutation with a negative duration longer than about 24.8 days, for example `AddScheduledAt(Duration.ofDays(-30))`, failed on PostgreSQL 10–14 with \"interval field value out of range\". Now it works."]
+ ]},
+ {v:"0.226.0", h:"Queue pipes. `QueueProcessor` moved to `kolbasa.worker.processor`.", i:[
+  ["b", "`QueueProcessor`, `QueueProcessorOptions`, `MessageHandler`, `HandleResult`, `ProcessError` and `ProcessErrorHandler` moved from `kolbasa.worker` to `kolbasa.worker.processor`. Change the imports. The logger of `ProcessErrorHandler.SYSTEM_LOG` is now `kolbasa.worker.processor.ProcessErrorHandler`, so update your log configuration if it names the old one."],
+  ["b", "The `QueueProcessor` constructor takes the queue first: `QueueProcessor(queue, consumer, options, handler)` instead of `QueueProcessor(consumer, queue, options, handler)`."],
+  ["s", "`createOrUpdateQueues` drops the `trace_context` column from existing queue tables, and new tables don't get it. The column was too short for some trace contexts. Nothing read or wrote it, so no data is lost, and the drop doesn't rewrite the table."],
+  ["a", "`QueuePipe` (package `kolbasa.worker.pipe`): moves messages from one queue to another, usually on another server, one batch per `process()` call. Make it with `QueuePipe.asIs`, `map`, `flatMap` or `mapBatch`. Transform errors go to `TransformErrorHandler`, which logs through `System.Logger` by default."],
+  ["a", "`BatchProcessor`: what a `QueueWorker` runs. `QueueProcessor` and `QueuePipe` implement it, and so can your own class."],
+  ["a", "`SendRequest(data)` without options from Java: the constructor is now `@JvmOverloads`."]
+ ]},
+ {v:"0.225.0", h:"`Producer`, `Consumer` and `Mutator` now expose the options they were created with. `QueueProcessorOptions.tracing` removed: set tracing on the consumer.", i:[
+  ["b", "`QueueProcessorOptions.tracing` and `QueueProcessorOptions.Builder.tracing()` are removed. A `QueueProcessor` now uses the tracing of its consumer: `ConsumerOptions.tracing`, or `Kolbasa.tracing` if the consumer has none. Set the tracing on the consumer instead. If the processor gets your own `Consumer` that wraps another one, override `options` in it to return the wrapped consumer's options, or the processor falls back to `Kolbasa.tracing`."],
+  ["a", "`options` on `Producer`, `Consumer`, `Mutator` and their `ConnectionAware*` twins: the options the role was created with. Your own implementations compile unchanged: by default it returns `ProducerOptions.DEFAULT`, `ConsumerOptions.DEFAULT` or `MutatorOptions.DEFAULT`."]
+ ]},
+ {v:"0.224.0", h:"`QueueProcessor` and `QueueWorker`, a ready poll loop.", i:[
+  ["a", "`QueueProcessor` and `QueueWorker` (package `kolbasa.worker`), a ready poll loop. `QueueProcessor.process()` handles one batch: it receives the messages, passes each one to your `MessageHandler` and deletes the handled ones. `QueueWorker` runs it in its own threads, with pauses and a growing back-off on errors. Errors go to `ProcessErrorHandler` and `WorkerErrorHandler`, which log through `System.Logger` by default."],
+  ["a", "`Tracing.process(call)`: a hook around every `MessageHandler` call."],
+  ["a", "`OpenTelemetryTracing` makes a span for every handled message. Its parent is the span that sent the message, so what the handler does lands in the sender's trace."],
+  ["c", "`Tracing.send()` and `Tracing.receive()` now have default implementations that just proceed, like `process()`. A hook overrides only what it needs."],
+  ["c", "`OpenTelemetryTracing`: a `receive()` that finds nothing makes no span when no span is current, as in a `QueueWorker` thread polling an empty queue. Inside a span of yours it still makes one. A failed `receive()` always makes one."],
+  ["c", "`OpenTelemetryTracing`: the span of a `send()` with one message has `messaging.message.id`, if the message was sent."]
+ ]},
+ {v:"0.223.0", h:"Unreadable messages no longer block the queue.", i:[
+  ["a", "`ConsumerOptions.readErrorHandler`, with `ReadErrorHandler` and `ReadError`: what to do with a received message that can't be read. A handler must not throw, or `receive()` fails as it did before."],
+  ["a", "Prometheus counter `kolbasa_consumer_receive_messages_unreadable` (labels `queue`, `node_id`)."],
+  ["f", "A received message whose data or meta fields couldn't be read made the whole `receive()` throw. Its transaction rolled back, so the message didn't spend an attempt and came back on the next call: one bad message blocked the queue. Now `receive()` skips it and returns the rest of the batch. By default, a warning goes to `System.Logger` (`kolbasa.consumer.ReadErrorHandler`), or an error on the last attempt. The skipped message spends its attempt as usual, and when its attempts run out it goes to the DLQ, or is deleted if the queue has no DLQ."]
+ ]},
+ {v:"0.222.0", h:"`OpenTelemetryTracing` moved to its own artifact, `kolbasa-opentelemetry`. `kolbasa.stats` renamed to `kolbasa.telemetry`.", i:[
+  ["b", "`OpenTelemetryTracing` moved out of `kolbasa` into a new artifact, `io.github.vgv:kolbasa-opentelemetry`, and from package `kolbasa.stats.opentelemetry` to `kolbasa.opentelemetry`. Add the dependency and change the import."],
+  ["b", "Package `kolbasa.stats` is renamed to `kolbasa.telemetry`. Class names stay the same, only the imports change: `kolbasa.stats.prometheus` → `kolbasa.telemetry.prometheus`, `kolbasa.stats.sql` → `kolbasa.telemetry.sql`, `kolbasa.stats.tracing` → `kolbasa.telemetry.tracing`."],
+  ["a", "`Tracing.wrapAsync(task)`: lets a hook carry its context into the thread where `sendAsync()` runs. By default it returns `task` as is, so existing `Tracing` implementations compile unchanged."],
+  ["c", "`kolbasa-opentelemetry` brings `opentelemetry-api`, `opentelemetry-instrumentation-api` and `opentelemetry-instrumentation-api-incubator` as its own dependencies. In `kolbasa` they were compile-only, so you had to add them yourself."],
+  ["f", "With `OpenTelemetryTracing`, the span of a `sendAsync()` had no parent and started a new trace, unless the executor carried the trace context itself. Now the caller's current span is always its parent."]
+ ]},
+ {v:"0.221.0", h:"The `Tracing` hook replaces `OpenTelemetryConfig`. New `trace_context` column in queue tables.", i:[
+  ["b", "`OpenTelemetryConfig` and `Kolbasa.openTelemetryConfig` are removed. Set `Kolbasa.tracing` to an `OpenTelemetryTracing` (package `kolbasa.stats.opentelemetry`) instead:\n```kotlin\nKolbasa.tracing = OpenTelemetryTracing(openTelemetry)\n```"],
+  ["s", "`createOrUpdateQueues` adds a `trace_context` column to every queue table. Nothing reads or writes it yet."],
+  ["a", "`Tracing` (package `kolbasa.stats.tracing`), a hook around every `send()` and `receive()` for any tracing system. It can store a trace context with the sent messages and read it back on receive. Set it for the whole application with `Kolbasa.tracing`, or for one producer or consumer with `ProducerOptions.tracing` and `ConsumerOptions.tracing`."],
+  ["c", "`Kolbasa.tracing` is read on every `send()` and `receive()`, so a change takes effect on the next call. `Kolbasa.openTelemetryConfig` was read once and later changes were ignored."],
+  ["c", "The OpenTelemetry span of `send()` gives the operation as `send`, not `publish`, and both spans carry `messaging.operation.name`."]
+ ]},
+ {v:"0.220.0", h:"Message timestamps are `Instant`.", i:[
+  ["b", "`Message.createdAt`, `processingAt` and `scheduledAt`, and `MessageResult.Mutated.scheduledAt` from the mutator, are `java.time.Instant` now, not epoch milliseconds as `Long`. Call `toEpochMilli()` where you need the milliseconds."],
+  ["f", "`receive()` without `ReceiveOptions.order` returned messages in no particular order, not the oldest first. With an order, messages that sort the same came back in no particular order too. Now `receive()` returns the messages in the order it picked them."],
+  ["f", "With OpenTelemetry on, `DatabaseProducer` and `DatabaseConsumer` made two spans for every `send()` and `receive()`. Now they make one."],
+  ["f", "With OpenTelemetry on, a `send()` that returned failed messages had a span without an error, and a `receive()` that threw had no span at all. Now both spans record the errors."]
+ ]}
+];
+const OLDER = "0.219.0";
+/* REL:END */
+const KIND = {b:['breaking','Breaking'], s:['schema','Schema'], a:['added','Added'], c:['changed','Changed'], f:['fixed','Fixed']};
+const ORDER = 'bsacf';
+REL.forEach(r => r.i.sort((x, y) => ORDER.indexOf(x[0]) - ORDER.indexOf(y[0])));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+/* Text with `code` and [links](https://… or docs/….html); an entry may also hold fenced code blocks, on lines of their own. */
+const inline = s => esc(s.trim()).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\[([^\]]+)\]\(((?:https:\/\/|docs\/)[^)\s]+)\)/g, '<a href="$2">$1</a>');
+const fmt = (s, q) => {
+  let h = s.split(/(```[\s\S]*?\n```)/).map(part => {
+    const m = part.match(/^```(\w*)\n([\s\S]*)\n```$/);
+    return m ? `<pre><code${m[1] ? ` class="lang-${esc(m[1])}"` : ''}>${esc(m[2])}</code></pre>` : (part.trim() ? `<span>${inline(part)}</span>` : '');
+  }).join('');
+  if (q) { const rx = new RegExp('(' + q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')(?![^<]*>)', 'gi'); h = h.replace(rx, '<mark>$1</mark>'); }
+  return h;
+};
+const hid = r => 'v' + r.v.replace(/\./g, '-');
+/* diff against the previous release; tags are v-prefixed */
+const prevOf = r => { const i = REL.indexOf(r); return i + 1 < REL.length ? REL[i + 1].v : OLDER; };
+const diffUrl = r => `https://github.com/vgv/kolbasa/compare/v${prevOf(r)}...v${r.v}`;
+const latest = REL[0];
+const nb = r => r.i.filter(x => x[0] === 'b').length;
+document.getElementById('latest').innerHTML = `${esc(latest.v)} <span>latest</span>`;
+document.getElementById('to').textContent = '→ ' + latest.v;
+
+const state = {from: '', kinds: new Set(), q: ''};
+const fromEl = document.getElementById('from');
+fromEl.innerHTML = '<option value="">All releases</option>' + REL.slice(1).map(r => `<option value="${esc(r.v)}">${esc(r.v)}</option>`).join('') + `<option value="${esc(OLDER)}">${esc(OLDER)} or older</option>`;
+
+
+const chips = document.getElementById('chips');
+chips.innerHTML = ORDER.split('').map(k => `<button class="chip" type="button" data-k="${k}" aria-pressed="false"><i style="background:var(--${{b:'brk',s:'sch',a:'add',c:'mute',f:'ok'}[k]})"></i>${KIND[k][1]}</button>`).join('');
+const onlyBS = () => state.kinds.size === 2 && state.kinds.has('b') && state.kinds.has('s');
+const syncChips = () => chips.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', String(state.kinds.has(c.dataset.k))));
+chips.addEventListener('click', e => { const c = e.target.closest('.chip'); if (!c) return; const k = c.dataset.k; state.kinds.has(k) ? state.kinds.delete(k) : state.kinds.add(k); render(); });
+
+const cmp = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] - y[i]; return 0; };
+const inRange = r => !state.from || cmp(r.v, state.from) > 0;
+
+const render = () => {
+  syncChips();
+  const q = state.q.trim().toLowerCase();
+  let shownRel = 0, shownItems = 0;
+  const html = REL.map(r => {
+    if (!inRange(r)) return '';
+    const items = r.i.filter(([k, t]) => (!state.kinds.size || state.kinds.has(k)) && (!q || t.toLowerCase().includes(q) || r.v.includes(q)));
+    const headMatch = !q || r.h.toLowerCase().includes(q) || r.v.includes(q);
+    const filtering = state.kinds.size || q;
+    if (filtering && !items.length && !(headMatch && !state.kinds.size)) return '';
+    shownRel++; shownItems += items.length;
+    const b = nb(r);
+    return `<article class="rel" id="${hid(r)}"><div class="rh"><h2><a href="#${hid(r)}">${esc(r.v)}</a></h2><a class="pr" href="${esc(diffUrl(r))}" title="All changes between v${esc(prevOf(r))} and v${esc(r.v)}">changes</a>${b ? `<span class="tag">${b} breaking</span>` : ''}</div><p class="hl">${fmt(r.h, q)}</p>${items.length ? `<ul class="items">${items.map(([k, t]) => `<li class="${KIND[k][0]}"><span class="k ${KIND[k][0]}">${KIND[k][1]}</span><div class="txt">${fmt(t, q)}</div></li>`).join('')}</ul>` : ''}</article>`;
+  }).join('');
+  document.getElementById('list').innerHTML = html || '<p class="empty">Nothing matches. Clear the search or the filters.</p>';
+  document.getElementById('count').textContent = `${shownRel} ${shownRel === 1 ? 'release' : 'releases'}${state.from ? ' newer than ' + state.from : ''}${state.kinds.size || q ? `, ${shownItems} matching ${shownItems === 1 ? 'entry' : 'entries'}` : ''}`;
+  document.getElementById('rail').innerHTML = REL.map(r => `<a href="#${hid(r)}" class="${inRange(r) ? '' : 'dim'}"><span>${esc(r.v)}</span></a>`).join('');
+  const rs = REL.filter(inRange), all = rs.flatMap(r => r.i);
+  const n = k => all.filter(x => x[0] === k).length;
+  document.getElementById('sum').innerHTML = `<div><b>${rs.length}</b><span>releases</span></div><div class="b"><b>${n('b')}</b><span>breaking</span></div><div class="s"><b>${n('s')}</b><span>schema notes</span></div><div><b>${n('f')}</b><span>fixes</span></div>`;
+  const note = document.getElementById('upnote');
+  note.innerHTML = state.from
+    ? (n('b') + n('s') ? `Read the breaking changes before you bump the version. <button type="button" id="onlyb">${onlyBS() ? 'Show all entries' : 'Show only breaking and schema'}</button>` : 'No breaking changes in this range: bump the version.')
+    : 'Pick a version to see only what changed since, and what you need to do.';
+  const ob = document.getElementById('onlyb');
+  if (ob) ob.addEventListener('click', () => { const on = !onlyBS(); state.kinds = on ? new Set(['b', 's']) : new Set(); render(); if (on) document.getElementById('list').scrollIntoView(); });
+};
+
+fromEl.addEventListener('change', () => { state.from = fromEl.value; try { localStorage.setItem('kolbasa-from', state.from); } catch (e) {} render(); });
+
+try { const f = localStorage.getItem('kolbasa-from'); if (f && [...fromEl.options].some(o => o.value === f)) { state.from = f; fromEl.value = f; } } catch (e) {}
+render();
+const goHash = () => { const el = location.hash && document.getElementById(location.hash.slice(1)); if (el) el.scrollIntoView(); };
+window.addEventListener('hashchange', goHash); goHash();
+}
+</script>
+</body>
+</html>

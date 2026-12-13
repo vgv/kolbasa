@@ -6,7 +6,10 @@ on:
       # Folders
       - .claude/**
       - docs/**
+      - site/**
+      - .github/scripts/**
       # Files
+      - .github/workflows/pages.yml
       - AGENTS.md
       - CHANGELOG.md
       - README.md
