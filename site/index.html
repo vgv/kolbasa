@@ -207,8 +207,7 @@ pre{margin:0;padding:18px 20px;font-size:14px;line-height:1.65;overflow-x:auto;t
 .inst{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:clamp(28px,4vw,56px);align-items:start}
 .opt{color:var(--mute);font-size:16px;margin-top:16px}
 .opt a{color:var(--ink);text-decoration-color:var(--brand);text-underline-offset:3px}
-.cmd{margin-top:24px;display:flex;gap:10px;align-items:flex-start;flex-wrap:wrap}
-.cmd pre{color-scheme:dark;background:var(--term);color:var(--termink);border-radius:10px;padding:14px 18px;flex:1 1 320px}
+.cmd{margin-top:24px}.cmd .codehead{padding:6px 6px 6px 16px}.cmd .lang{font:13px "JetBrains Mono",monospace;color:var(--mute)}.cmd .copy{margin-left:auto}
 .close{background:var(--band);color:#fff;border-top:1px solid light-dark(transparent,#1e2d44)}
 .close .wrap{display:flex;align-items:center;justify-content:space-between;gap:24px;flex-wrap:wrap}
 .close p{color:var(--bandmute);margin-top:10px}
@@ -218,8 +217,9 @@ footer a{text-decoration:none}footer a:hover{color:var(--ink)}
 footer .end{flex-basis:100%;margin-top:6px;padding-top:16px;border-top:1px solid var(--line)}
 @media(max-width:1180px){.hero .top{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:900px){.steps>li,.nospring{grid-template-columns:minmax(0,1fr)}.modes{grid-template-columns:minmax(0,1fr)}.hero .top,.grid2,.inst{grid-template-columns:minmax(0,1fr)}.grid3{grid-template-columns:minmax(0,1fr)}.termbody{grid-template-columns:minmax(0,1fr)}.life{border-left:0;border-top:1px solid #1a2638}}
-@media(max-width:600px){table.q{min-width:0}table.q .d,table.q .dcol{display:none}table.q col:last-child{width:auto}.links{display:none}footer .end{margin-left:0}}
+@media(max-width:600px){table.q{min-width:0;font-size:13px}table.q colgroup col:first-child{width:52px!important}table.q col:last-child{width:96px!important}table.q th,table.q td{padding:7px 8px}table.q td.d{color:#c4c4c4}table.q .st{font-size:12px;padding:1px 6px}.life{padding:12px 16px 14px}.life .k,.life li:not(.on),.life li em{display:none}.life ol{margin:0}.life li{opacity:1;background:none;padding:0;gap:0 10px}.life li code{display:block;margin:2px 0 0}.life li span{margin-top:4px}.life .dl{position:static;margin-top:10px;font-size:13px}.termbar .dots{display:none}.termbar{gap:10px;flex-wrap:nowrap}.links{gap:0}.links a:not(.gh){display:none}footer .end{margin-left:0}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}table.q tr.new td{animation:none}}
+@media(max-width:380px){nav .wrap{flex-wrap:nowrap;gap:8px}.links a.gh{font-size:0;padding:4px}.links a.gh svg{width:22px;height:22px}}
 </style>
 </head>
 <body>
@@ -333,9 +333,9 @@ footer .end{flex-basis:100%;margin-top:6px;padding-top:16px;border-top:1px solid
   <div>
     <h2>Run the examples</h2>
     <p class="sub">Every feature has a complete program, in Kotlin and in Java. Docker starts PostgreSQL for you.</p>
-    <div class="cmd"><pre id="cmd">git clone https://github.com/vgv/kolbasa
+    <div class="codebox cmd"><div class="codehead"><span class="lang">shell</span><button class="copy" type="button" id="cmdcopy">Copy</button></div><pre id="cmd">git clone https://github.com/vgv/kolbasa
 cd kolbasa
-./gradlew example -Pname=SimpleExample</pre><button class="copy" type="button" id="cmdcopy">Copy</button></div>
+./gradlew example -Pname=SimpleExample</pre></div>
     <p class="opt">Add <code>-Plang=java</code> for the Java twin. <a href="https://github.com/vgv/kolbasa/tree/main/examples/src/main/kotlin/kolbasa/example">All examples</a></p>
   </div>
 </div></section>
@@ -608,7 +608,9 @@ const step = () => {
   if (want === 'send') send(); else if (want === 'recv') receive(); else finish();
 };
 const tbody = document.getElementById('rows'), lifeEl = document.getElementById('life');
-const label = r => r.state === 'ready' && r.retried ? `waiting, try ${r.tries + 1}/${TRIES}` : S[r.state];
+/* phones get short status words so the data column fits */
+const narrow = window.matchMedia('(max-width:600px)'), SS = {ready: 'waiting', flight: 'taken', deleted: 'deleted', dlq: 'to DLQ'};
+const label = r => narrow.matches ? (r.state === 'ready' && r.retried ? `retry ${r.tries + 1}/${TRIES}` : SS[r.state]) : (r.state === 'ready' && r.retried ? `waiting, try ${r.tries + 1}/${TRIES}` : S[r.state]);
 const render = () => {
   tbody.innerHTML = rows.map(r => { const cur = act && act.id === r.id; return `<tr class="${cur ? 'hot' : ''}${r.fresh ? ' new' : ''}${r.leaving ? ' gone' : ''}"><td${cur ? ' class="cur"' : ''}>${r.id}</td><td class="d">${esc(r.data)}</td><td><span class="st ${r.state === 'ready' && r.retried ? 'retry' : r.state}">${esc(label(r))}</span></td></tr>`; }).join('') + '<tr><td colspan="3"></td></tr>'.repeat(Math.max(0, MAX - rows.length));
   lifeEl.querySelectorAll('li').forEach(li => {
