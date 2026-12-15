@@ -15,10 +15,22 @@ Before the upload, the workflow:
 1. puts the latest release version into the install snippet of `index.html`, the `const V = '…';` line;
 2. rewrites the releases of `changelog.html`, between `REL:BEGIN` and `REL:END`, from `CHANGELOG.md`
    (`.github/scripts/changelog-to-site.ts`);
-3. makes the `og:url` and `og:image` addresses of `index.html`, `butcher.html` and `changelog.html` absolute;
-4. builds `docs/` from `docs/*.md` and checks every link of the site (`.github/scripts/docs-to-site.ts`).
+3. builds `docs/` from `docs/*.md` and checks every link of the site (`.github/scripts/docs-to-site.ts`);
+4. makes the addresses of the pages of `site/` absolute, their canonical link, `og:url`, `og:image` and the `url` of
+   the JSON-LD, and writes `sitemap.xml` (`.github/scripts/site-urls.ts`).
 
 So don't edit the version or the releases array by hand: the next deploy overwrites them.
+
+A page of `site/` keeps its own address relative, `<link rel="canonical" href="butcher.html">`, and needs a canonical
+link, an `og:url` the same and an `og:image`: the deploy fails without them.
+
+### The address of the site
+
+The canonical links, link previews and sitemap need the site's address. The workflow takes it from the repository
+variable `SITE_URL` (Settings → Secrets and variables → Actions → Variables) when it is set, for example
+`https://kolbasa.dev`; otherwise from the Pages settings, which give the custom domain once Pages has one; otherwise it
+is `https://vgv.github.io/kolbasa`. Nothing in the pages needs changing for a new address, but the link at the top of
+`README.md`.
 
 ## The documentation section
 
