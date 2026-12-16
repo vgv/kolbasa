@@ -181,8 +181,7 @@ pre{margin:0;padding:18px 20px;font-size:14px;line-height:1.65;overflow-x:auto;t
 .gx-code b{font-weight:600}.gx-code em{font-style:normal;font-weight:600}
 .gx-code .keep i{font:600 12px Onest,sans-serif;font-style:normal;margin-left:14px;color:var(--ok);letter-spacing:.04em;text-transform:uppercase}
 .gx-fig svg{width:100%;height:auto;display:block}
-.gx-db{fill:var(--soft);stroke:var(--ink);stroke-width:2}
-.gx-top{fill:var(--bg);stroke:var(--ink);stroke-width:2}
+.gx-top{fill:none;stroke:var(--ink);stroke-width:2}
 .gx-svc{fill:var(--soft);stroke:var(--line)}
 .gx-n{fill:var(--ink);font:600 16px Onest,sans-serif}
 .gx-s{fill:var(--mute);font:13px "JetBrains Mono",monospace}
@@ -675,7 +674,6 @@ const cyl = (n, p) => {
   const w = CW, h = CH, ry = 12, lab = mode === 'one' ? n.one : n.cl;
   const body = `M${-w / 2},${-h / 2} v${h} a${w / 2},${ry} 0 0 0 ${w},0 v${-h}`, yl = h / 2 - p.f * h, lw = w / 2 - 1;
   return `<g transform="translate(${CX} ${p.y}) scale(${p.s})" opacity="${p.o}">`
-    + `<path d="${body}" class="gx-db" fill="var(--bg)" stroke="none"/>`
     + `<path d="M${-lw},${yl} V${h / 2} a${lw},${ry} 0 0 0 ${2 * lw},0 V${yl} Z" class="gx-liq"/>`
     + `<ellipse cx="0" cy="${yl}" rx="${lw}" ry="${ry - 1}" class="gx-lt"/>`
     + `<path d="${body}" class="gx-out"/>`
