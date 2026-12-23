@@ -5,10 +5,12 @@ import kolbasa.test.AbstractPostgreSQLTest
 import kolbasa.cluster.schema.ShardSchema
 import kolbasa.consumer.Message
 import kolbasa.consumer.datasource.DatabaseConsumer
+import kolbasa.producer.ProducerOptions
 import kolbasa.producer.SendMessage
 import kolbasa.producer.SendOptions
 import kolbasa.producer.SendRequest
 import kolbasa.producer.ShardId
+import kolbasa.queue.DatabaseQueueDataType
 import kolbasa.queue.PredefinedDataTypes
 import kolbasa.queue.Queue
 import kolbasa.schema.IdSchema
@@ -20,6 +22,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.fail
 import java.sql.Statement
+import java.util.concurrent.Executors
 import javax.sql.DataSource
 import kotlin.collections.isNotEmpty
 
@@ -53,6 +56,65 @@ class ClusterProducerTest : AbstractPostgreSQLTest() {
         val sendResult = producer.send(queue, 1)
 
         assertEquals(listOf(ShardId.of(123)), sendResult.onlySuccessful().map { it.id.shard })
+    }
+
+    @Test
+    fun testSameRequest_SentAgainWhileBeingSent_KeepsItsShard() {
+        // Two shards on different nodes
+        val shards = cluster.getTopology().shards
+        val firstShard = shards.values.first()
+        val secondShard = shards.values.first { it.producerNode != firstShard.producerNode }
+        val firstProducer = ClusterProducer(cluster, shardStrategy = ShardStrategy.Fixed(firstShard.shard.id))
+        val secondProducer = ClusterProducer(cluster, shardStrategy = ShardStrategy.Fixed(secondShard.shard.id))
+
+        // The serializer runs when the node is already chosen, and the row is not written yet. So this is what another
+        // thread with the same request does, but without threads
+        val request = SendRequest(listOf(SendMessage(1)))
+        var sendAgain = true
+        val slowType = DatabaseQueueDataType.Int<Int>(
+            serializer = { value ->
+                if (sendAgain) {
+                    sendAgain = false
+                    secondProducer.send(queue, request).throwExceptionIfAny()
+                }
+                value
+            },
+            deserializer = { it }
+        )
+        val result = firstProducer.send(Queue.of(queue.name, slowType), request)
+
+        assertEquals(listOf(firstShard.shard), result.onlySuccessful().map { it.id.shard })
+        listOf(firstShard, secondShard).forEach { shard ->
+            val node = requireNotNull(cluster.getTopology().nodes[shard.producerNode])
+            assertEquals(listOf(shard.shard), readData(node).map { it.id.shard })
+        }
+    }
+
+    @Test
+    fun testSameRequest_ConcurrentSends_StoredOnTheNodesOfTheirShards() {
+        val threads = 16
+        val executor = Executors.newFixedThreadPool(threads)
+        try {
+            val producer = ClusterProducer(cluster, ProducerOptions(asyncExecutor = executor), ShardStrategy.Random)
+            repeat(20) {
+                val request = SendRequest(listOf(SendMessage(1)))
+                (1..threads)
+                    .map { producer.sendAsync(queue, request) }
+                    .forEach { it.get().throwExceptionIfAny() }
+            }
+        } finally {
+            executor.shutdown()
+        }
+
+        val topology = cluster.getTopology()
+        var stored = 0
+        topology.nodes.forEach { (nodeId, dataSource) ->
+            readData(dataSource).forEach { message ->
+                assertEquals(nodeId, topology.shards.getValue(message.id.shard).producerNode, "$message")
+                stored++
+            }
+        }
+        assertEquals(20 * threads, stored)
     }
 
     @Test
