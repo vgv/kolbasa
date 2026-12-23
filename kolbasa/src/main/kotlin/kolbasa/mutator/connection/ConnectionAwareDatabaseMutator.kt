@@ -96,7 +96,6 @@ class ConnectionAwareDatabaseMutator internal constructor(
 
         var mutatedMessagesCount = 0
         var iterations = 0
-        var truncated = false
         var lastMessageId = IdRange.MIN_ID - 1
         val mutatedMessages = mutableListOf<MessageResult>()
         val (execution, _) = TimeHelper.measure {
@@ -107,7 +106,7 @@ class ConnectionAwareDatabaseMutator internal constructor(
                     mutations,
                     condition,
                     lastKnownId = lastMessageId,
-                    returnFullResponse = !truncated
+                    returnFullResponse = mutatedMessages.size < options.maxMutatedMessagesKeepInMemory
                 )
 
                 lastMessageId = maxSeenId
@@ -121,8 +120,6 @@ class ConnectionAwareDatabaseMutator internal constructor(
                     val needToCopy = maxSize - currentSize
                     mutatedMessages += processedMessages.subList(0, min(processedMessages.size, needToCopy))
                 }
-
-                truncated = mutatedMessages.size >= options.maxMutatedMessagesKeepInMemory
             } while (processedMessagesCount > 0 && lastMessageId < IdRange.MAX_ID)
         }
 
@@ -137,7 +134,12 @@ class ConnectionAwareDatabaseMutator internal constructor(
             connection = connection
         )
 
-        return MutateResult(mutatedMessages = mutatedMessagesCount, truncated = truncated, mutatedMessages)
+        return MutateResult(
+            mutatedMessages = mutatedMessagesCount,
+            // A full list is not truncated yet: exactly as many messages as fit may have been mutated
+            truncated = mutatedMessagesCount > options.maxMutatedMessagesKeepInMemory,
+            messages = mutatedMessages
+        )
     }
 
     private fun <Data> internalMutateById(
