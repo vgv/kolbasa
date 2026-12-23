@@ -66,8 +66,12 @@ data class SchemaResult(
     /**
      * The failed statements that create or drop indexes, each with the exception it raised.
      *
-     * A missing index does not break correctness: queues keep working, but filtering and sorting on the meta field
-     * behind that index become slow on a large table.
+     * What a missing index breaks depends on the [FieldOption][kolbasa.queue.meta.FieldOption] of its meta field:
+     * - without the index of a unique field there is no deduplication, and duplicates are accepted. The usual reason is
+     *   that the table already has duplicates;
+     * - without any other index queues keep working, but become slow on a large table.
+     *
+     * The next [SchemaHelpers.createOrUpdateQueues] tries to create the index again.
      */
     val failedIndexStatements: List<FailedStatement>
 ) {

@@ -93,7 +93,9 @@ internal data class Table(
     // Table identity column, if exists
     val identity: Identity?,
     // SQL put function, if exists
-    val putFunction: PutFunction? = null
+    val putFunction: PutFunction? = null,
+    // Those of the indexes that PostgreSQL failed to build. They exist, but do nothing
+    val invalidIndexes: Set<String> = emptySet()
 ) {
     fun findColumn(name: String): Column? = columns.find { it.name == name }
 
@@ -121,6 +123,10 @@ internal data class Table(
     companion object {
         fun Table?.hasIndex(name: String): Boolean {
             return this != null && name in indexes
+        }
+
+        fun Table?.hasInvalidIndex(name: String): Boolean {
+            return this != null && name in invalidIndexes
         }
     }
 }
