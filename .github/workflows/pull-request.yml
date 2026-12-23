@@ -33,8 +33,10 @@ jobs:
           distribution: 'corretto'
           cache: 'gradle'
 
+      # Runs the tests and publishes a snapshot. GitHub gives no secrets to a pull request from a fork, so there is
+      # nothing to sign and to publish it with
       - name: Build (by human)
-        if: github.actor != 'dependabot[bot]'
+        if: github.actor != 'dependabot[bot]' && github.event.pull_request.head.repo.full_name == github.repository
         run: ./gradlew devSnapshot printDevSnapshotReleaseNote
         env:
           ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.GPG_SIGNING_KEY }}
@@ -43,6 +45,6 @@ jobs:
           ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.SONATYPE_PASSWORD }}
           GITHUB_HEAD_REF: ${{ github.head_ref }}
 
-      - name: Build (by dependabot)
-        if: github.actor == 'dependabot[bot]'
+      - name: Build (by dependabot or from a fork)
+        if: github.actor == 'dependabot[bot]' || github.event.pull_request.head.repo.full_name != github.repository
         run: ./gradlew test
