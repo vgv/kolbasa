@@ -4,6 +4,8 @@ import kolbasa.queue.Queue
 import kolbasa.queue.QueueRole
 import kolbasa.schema.Schema.Companion.merge
 import kolbasa.utils.JdbcHelpers.withAutoCommit
+import java.sql.Connection
+import java.time.Duration
 import javax.sql.DataSource
 
 /**
@@ -75,6 +77,13 @@ object SchemaHelpers {
      */
     @JvmStatic
     fun generateCreateOrUpdateStatements(dataSource: DataSource, mainQueues: List<Queue<*>>): Map<Queue<*>, Schema> {
+        return readDatabaseState(dataSource, mainQueues).generateSchemas()
+    }
+
+    /**
+     * Reads everything about the database that the statements for [mainQueues] depend on
+     */
+    private fun readDatabaseState(dataSource: DataSource, mainQueues: List<Queue<*>>): DatabaseState {
         checkAllQueuesAreMain(mainQueues)
 
         // Only read: a cluster node has its bucket from the cluster setup, and a standalone database uses the first one
@@ -93,10 +102,14 @@ object SchemaHelpers {
             .extractRawSchema(dataSource, allQueues.map { it.dbTableName }.toSet())
             .filter { it.value.isQueueTable() }
 
-        return allQueues.associateWith { queue ->
-            val existingTable = existingTables[queue.dbTableName]
-            SchemaGenerator.generateTableSchema(queue, existingTable, idRange)
+        // An index name is unique in the whole schema, not in its table. So look who has the names of the indexes that
+        // are missing now
+        val missingIndexes = allQueues.flatMapTo(mutableSetOf()) { queue ->
+            SchemaGenerator.indexNames(queue) - existingTables[queue.dbTableName]?.indexes.orEmpty()
         }
+        val indexOwners = SchemaExtractor.findIndexOwners(dataSource, missingIndexes)
+
+        return DatabaseState(allQueues, existingTables, idRange, missingIndexes, indexOwners)
     }
 
     /**
@@ -131,8 +144,37 @@ object SchemaHelpers {
      */
     @JvmStatic
     fun createOrUpdateQueues(dataSource: DataSource, mainQueues: List<Queue<*>>): SchemaResult {
-        val mergedSchema = generateCreateOrUpdateStatements(dataSource, mainQueues).values.merge()
-        return executeSchemaStatements(dataSource, mergedSchema)
+        val giveUpAt = System.nanoTime() + INDEX_LOCK_TIMEOUT.toNanos()
+
+        while (true) {
+            val state = readDatabaseState(dataSource, mainQueues)
+            val schema = state.generateSchemas().values.merge()
+            if (schema.indexStatements.isEmpty()) {
+                return executeSchemaStatements(dataSource, schema)
+            }
+
+            // Application instances often start together. If they create or drop indexes of one table at the same time,
+            // PostgreSQL finds a deadlock, and the index can stay invalid. So they do it one by one
+            val result = dataSource.withAutoCommit { connection ->
+                SchemaExtractor.tryWithIndexLock(connection) {
+                    // Another instance could repair an index after the state was read
+                    val stillInvalid =
+                        SchemaExtractor.getInvalidIndexes(connection, connection.schema, state.existingTables.keys)
+                    executeSchemaStatements(connection, state.withInvalidIndexes(stillInvalid).generateSchemas().values.merge())
+                }
+            }
+            if (result != null) {
+                return result
+            }
+
+            if (System.nanoTime() >= giveUpAt) {
+                // Better a deadlock, which is reported as a failed statement, than an application that doesn't start
+                return executeSchemaStatements(dataSource, schema)
+            }
+
+            // Wait here and not in the database, see SchemaExtractor.tryWithIndexLock. Then look again at what is left
+            Thread.sleep(INDEX_LOCK_RETRY_DELAY.toMillis())
+        }
     }
 
     /**
@@ -317,51 +359,95 @@ object SchemaHelpers {
         }
 
         // separate transaction for each statement
-        return dataSource.withAutoCommit { connection ->
-            connection.createStatement().use { statement ->
+        return dataSource.withAutoCommit { connection -> executeSchemaStatements(connection, schema) }
+    }
 
-                // Execute table statements
-                // Try to execute them in chunks to reduce number of round-trips to the database
-                val failedTableStatements = mutableListOf<FailedStatement>()
-                schema.tableStatements.chunked(DEFAULT_CHUNK_SIZE).forEach { statementsChunk ->
-                    try {
-                        val combined = statementsChunk.joinToString(separator = ";")
-                        statement.execute(combined)
-                    } catch (_: Exception) {
-                        // If we failed to execute the chunk, try to execute statements one by one
-                        statementsChunk.forEach { sql ->
-                            try {
-                                statement.execute(sql)
-                            } catch (e: Exception) {
-                                failedTableStatements += FailedStatement(sql, e)
-                            }
+    /**
+     * @param connection a connection with autocommit on
+     */
+    private fun executeSchemaStatements(connection: Connection, schema: Schema): SchemaResult {
+        return connection.createStatement().use { statement ->
+
+            // Execute table statements
+            // Try to execute them in chunks to reduce number of round-trips to the database
+            val failedTableStatements = mutableListOf<FailedStatement>()
+            schema.tableStatements.chunked(DEFAULT_CHUNK_SIZE).forEach { statementsChunk ->
+                try {
+                    val combined = statementsChunk.joinToString(separator = ";")
+                    statement.execute(combined)
+                } catch (_: Exception) {
+                    // If we failed to execute the chunk, try to execute statements one by one
+                    statementsChunk.forEach { sql ->
+                        try {
+                            statement.execute(sql)
+                        } catch (e: Exception) {
+                            failedTableStatements += FailedStatement(sql, e)
                         }
                     }
                 }
+            }
 
-                // Execute index statements
-                // Can't batch them because almost all Kolbasa indexes use CREATE INDEX CONCURRENTLY which
-                // cannot be executed inside a transaction block
-                val failedIndexStatements = mutableListOf<FailedStatement>()
-                schema.indexStatements.forEach { sql ->
-                    try {
-                        statement.execute(sql)
-                    } catch (e: Exception) {
-                        failedIndexStatements += FailedStatement(sql, e)
-                    }
+            // Execute index statements
+            // Can't batch them because almost all Kolbasa indexes use CREATE INDEX CONCURRENTLY which
+            // cannot be executed inside a transaction block
+            val failedIndexStatements = mutableListOf<FailedStatement>()
+            schema.indexStatements.forEach { sql ->
+                try {
+                    statement.execute(sql)
+                } catch (e: Exception) {
+                    failedIndexStatements += FailedStatement(sql, e)
                 }
+            }
 
-                SchemaResult(
-                    schema = schema,
-                    failedStatements = failedTableStatements.size + failedIndexStatements.size,
-                    failedTableStatements = failedTableStatements,
-                    failedIndexStatements = failedIndexStatements
-                )
+            SchemaResult(
+                schema = schema,
+                failedStatements = failedTableStatements.size + failedIndexStatements.size,
+                failedTableStatements = failedTableStatements,
+                failedIndexStatements = failedIndexStatements
+            )
+        }
+    }
+
+    /**
+     * What the database has now, and all that is needed to generate the statements from it
+     */
+    private data class DatabaseState(
+        // With the companion queues
+        val allQueues: List<Queue<*>>,
+        val existingTables: Map<String, Table>,
+        val idRange: IdRange,
+        val missingIndexes: Set<String>,
+        // Index name => its table
+        val indexOwners: Map<String, String>
+    ) {
+        /**
+         * @param invalidIndexes table name => its invalid indexes. All others are taken for valid
+         */
+        fun withInvalidIndexes(invalidIndexes: Map<String, Set<String>>): DatabaseState {
+            val tables = existingTables.mapValues { (name, table) ->
+                table.copy(invalidIndexes = invalidIndexes[name].orEmpty())
+            }
+            return copy(existingTables = tables)
+        }
+
+        fun generateSchemas(): Map<Queue<*>, Schema> {
+            // Two queues of one call can need the same free name, so remember which one takes it
+            val owners = indexOwners.toMutableMap()
+            return allQueues.associateWith { queue ->
+                val existingTable = existingTables[queue.dbTableName]
+                val takenIndexNames = SchemaGenerator.indexNames(queue).filterTo(mutableSetOf()) { indexName ->
+                    indexName in missingIndexes && owners.getOrPut(indexName) { queue.dbTableName } != queue.dbTableName
+                }
+                SchemaGenerator.generateTableSchema(queue, existingTable, idRange, takenIndexNames)
             }
         }
     }
 
     private const val DEFAULT_CHUNK_SIZE = 25
+
+    // How long to wait for another instance that creates or drops indexes
+    private val INDEX_LOCK_TIMEOUT = Duration.ofMinutes(1)
+    private val INDEX_LOCK_RETRY_DELAY = Duration.ofMillis(100)
 
     private fun checkAllQueuesAreMain(mainQueues: List<Queue<*>>) {
         mainQueues.forEach { queue ->

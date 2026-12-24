@@ -1,11 +1,14 @@
 package kolbasa.schema
 
+import kolbasa.producer.SendMessage
 import kolbasa.producer.datasource.DatabaseProducer
 import kolbasa.test.AbstractPostgreSQLTest
 import kolbasa.queue.*
 import kolbasa.queue.meta.FieldOption
 import kolbasa.queue.meta.MetaField
+import kolbasa.queue.meta.MetaValues
 import kolbasa.queue.meta.Metadata
+import kolbasa.utils.JdbcHelpers.inTransaction
 import kolbasa.utils.JdbcHelpers.readInt
 import kolbasa.utils.JdbcHelpers.useStatement
 import org.junit.jupiter.api.Assertions.*
@@ -14,6 +17,8 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.fail
 import java.time.Duration
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 import kotlin.system.measureTimeMillis
 
@@ -176,6 +181,127 @@ class SchemaHelpersTest : AbstractPostgreSQLTest() {
         assertTrue(renameResult.schema.isEmpty)
     }
 
+
+    @Test
+    fun testRename_RenamesIndexes() {
+        val search = MetaField.ofInt("search", FieldOption.SEARCH)
+        val strict = MetaField.ofInt("strict", FieldOption.ALL_LIVE_UNIQUE)
+        val pending = MetaField.ofInt("pending", FieldOption.UNTOUCHED_UNIQUE)
+        // The name of its index is too long, so there is a hash of the table name in it
+        val long = MetaField.ofInt("long_" + "x".repeat(40), FieldOption.ALL_LIVE_UNIQUE)
+        val options = QueueOptions(dlqOptions = DlqOptions.DEFAULT, archiveQueueOptions = ArchiveQueueOptions.DEFAULT)
+        val metadata = Metadata.of(search, strict, pending, long)
+        val queue = Queue("test_queue", PredefinedDataTypes.String, options, metadata)
+        val renamed = Queue("renamed_queue", PredefinedDataTypes.String, options, metadata)
+        SchemaHelpers.createOrUpdateQueues(dataSource, queue)
+
+        assertEquals(0, SchemaHelpers.renameQueues(dataSource, queue) { renamed.name }.failedStatements)
+
+        // The renamed queue has everything it needs, and the old name is free for a new queue
+        assertTrue(SchemaHelpers.generateCreateOrUpdateStatements(dataSource, renamed).values.all { it.isEmpty })
+        assertEquals(0, SchemaHelpers.createOrUpdateQueues(dataSource, queue).failedStatements)
+        assertTrue(SchemaHelpers.generateCreateOrUpdateStatements(dataSource, queue).values.all { it.isEmpty })
+        listOf(queue, renamed).forEach { assertDeduplicates(it, strict) }
+    }
+
+    @Test
+    fun testRename_LongNames() {
+        val options = QueueOptions(dlqOptions = DlqOptions.DEFAULT, archiveQueueOptions = ArchiveQueueOptions.DEFAULT)
+        val queue = Queue("test_queue", PredefinedDataTypes.String, options)
+        val longName = "x".repeat(Const.QUEUE_NAME_MAX_LENGTH - Const.DLQ_TABLE_NAME_SUFFIX.length)
+        SchemaHelpers.createOrUpdateQueues(dataSource, queue)
+
+        assertEquals(0, SchemaHelpers.renameQueues(dataSource, queue) { longName }.failedStatements)
+
+        assertTrue(tableExists(QueueHelpers.generateQueueDbName(longName)))
+        assertTrue(tableExists(QueueHelpers.generateQueueDbName(longName + Const.DLQ_TABLE_NAME_SUFFIX)))
+        val longQueue = Queue(longName, PredefinedDataTypes.String, options)
+        assertEquals(0, SchemaHelpers.createOrUpdateQueues(dataSource, longQueue).failedStatements)
+    }
+
+    @Test
+    fun testCreateOrUpdate_RepairsInvalidIndex() {
+        val field = MetaField.ofInt("field", FieldOption.ALL_LIVE_UNIQUE)
+        val queue = Queue.of("test_queue", PredefinedDataTypes.String, Metadata.of(field))
+        createInvalidIndex(queue, field)
+
+        // While the duplicates are there, every run fails, and says so
+        val failed = SchemaHelpers.createOrUpdateQueues(dataSource, queue)
+        assertEquals(1, failed.failedStatements)
+        assertEquals(1, failed.failedIndexStatements.size)
+
+        dataSource.useStatement { it.execute("delete from ${queue.dbTableName}") }
+        assertEquals(0, SchemaHelpers.createOrUpdateQueues(dataSource, queue).failedStatements)
+
+        assertTrue(SchemaHelpers.generateCreateOrUpdateStatements(dataSource, queue).values.all { it.isEmpty })
+        assertDeduplicates(queue, field)
+    }
+
+    @Test
+    fun testCreateOrUpdate_DoesNotTouchIndexBeingBuilt() {
+        val field = MetaField.ofInt("field", FieldOption.ALL_LIVE_UNIQUE)
+        val queue = Queue.of("test_queue", PredefinedDataTypes.String, Metadata.of(field))
+        createInvalidIndex(queue, field)
+
+        dataSource.inTransaction { connection ->
+            // The lock that "create index concurrently" of another instance holds until the index is ready
+            connection.useStatement { it.execute("lock table ${queue.dbTableName} in share update exclusive mode") }
+
+            assertTrue(SchemaHelpers.generateCreateOrUpdateStatements(dataSource, queue).values.all { it.isEmpty })
+        }
+
+        // Nobody builds it anymore
+        val schema = SchemaHelpers.generateCreateOrUpdateStatements(dataSource, queue).getValue(queue)
+        assertEquals(2, schema.indexStatements.size, "${schema.indexStatements}")
+    }
+
+    @Test
+    fun testCreateOrUpdate_RepairsInvalidIndex_ManyInstancesAtOnce() {
+        val field = MetaField.ofInt("field", FieldOption.ALL_LIVE_UNIQUE)
+        val queue = Queue.of("test_queue", PredefinedDataTypes.String, Metadata.of(field))
+        createInvalidIndex(queue, field)
+        dataSource.useStatement { it.execute("delete from ${queue.dbTableName}") }
+
+        (1..4)
+            .map { CompletableFuture.supplyAsync { SchemaHelpers.createOrUpdateQueues(dataSource, queue) } }
+            .map { it.get(1, TimeUnit.MINUTES) }
+            .forEach { result -> assertEquals(0, result.failedStatements, "${result.failedIndexStatements}") }
+
+        assertTrue(SchemaHelpers.generateCreateOrUpdateStatements(dataSource, queue).values.all { it.isEmpty })
+        assertDeduplicates(queue, field)
+    }
+
+    @Test
+    fun testCreateOrUpdate_NewQueue_ManyInstancesAtOnce() {
+        val field = MetaField.ofInt("field", FieldOption.ALL_LIVE_UNIQUE)
+
+        repeat(10) { index ->
+            val queue = Queue.of("test_queue_$index", PredefinedDataTypes.String, Metadata.of(field))
+
+            (1..4)
+                .map { CompletableFuture.supplyAsync { SchemaHelpers.createOrUpdateQueues(dataSource, queue) } }
+                .map { it.get(1, TimeUnit.MINUTES) }
+                .forEach { result -> assertEquals(0, result.failedStatements, "$result") }
+
+            assertTrue(SchemaHelpers.generateCreateOrUpdateStatements(dataSource, queue).values.all { it.isEmpty })
+        }
+    }
+
+    @Test
+    fun testCreateOrUpdate_IndexNameOfAnotherTable_IsReported() {
+        // Both unique indexes are q_a_b_c_su
+        val first = Queue.of("a", PredefinedDataTypes.String, Metadata.of(MetaField.ofInt("b_c", FieldOption.ALL_LIVE_UNIQUE)))
+        val second = Queue.of("a_b", PredefinedDataTypes.String, Metadata.of(MetaField.ofInt("c", FieldOption.ALL_LIVE_UNIQUE)))
+
+        // In one call, and then again, when the first queue has its index already
+        repeat(2) {
+            val result = SchemaHelpers.createOrUpdateQueues(dataSource, first, second)
+
+            assertEquals(1, result.failedStatements)
+            val failed = result.failedIndexStatements.single()
+            assertTrue(failed.statement.contains(second.dbTableName + "("), failed.statement)
+        }
+    }
 
     @Test
     fun testDelete() {
@@ -392,6 +518,27 @@ class SchemaHelpersTest : AbstractPostgreSQLTest() {
             where table_schema='public' and table_name='$tableName'
         """
         return dataSource.readInt(query) == 1
+    }
+
+    // The unique index of the field is there, but invalid, because the table has two equal messages
+    private fun createInvalidIndex(queue: Queue<String>, field: MetaField<Int>) {
+        val plainField = field.withOption(FieldOption.NONE)
+        val plainQueue = Queue.of(queue.name, queue.databaseDataType, Metadata.of(plainField))
+        SchemaHelpers.createOrUpdateQueues(dataSource, plainQueue)
+        repeat(2) {
+            DatabaseProducer(dataSource)
+                .send(plainQueue, SendMessage("data", MetaValues.of(plainField.value(1))))
+                .throwExceptionIfAny()
+        }
+
+        assertEquals(1, SchemaHelpers.createOrUpdateQueues(dataSource, queue).failedStatements)
+        assertEquals(1, dataSource.readInt("select count(*) from pg_index where not indisvalid"))
+    }
+
+    private fun assertDeduplicates(queue: Queue<String>, field: MetaField<Int>) {
+        val message = SendMessage("data", MetaValues.of(field.value(1)))
+        val failedMessages = (1..2).map { DatabaseProducer(dataSource).send(queue, message).failedMessages }
+        assertEquals(listOf(0, 1), failedMessages, "queue=${queue.name}")
     }
 
     private fun functionExists(functionName: String): Boolean {

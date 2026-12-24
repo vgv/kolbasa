@@ -7,13 +7,22 @@ import kolbasa.queue.QueueRole
 import kolbasa.queue.meta.MetaField
 import kolbasa.queue.meta.MetaIndexType
 import kolbasa.schema.Table.Companion.hasIndex
+import kolbasa.schema.Table.Companion.hasInvalidIndex
 import kolbasa.utils.Helpers
 import kolbasa.utils.TimeHelper
 
 internal object SchemaGenerator {
 
-    internal fun generateTableSchema(queue: Queue<*>, existingTable: Table?, idRange: IdRange): Schema {
-        val mutableSchema = MutableSchema()
+    /**
+     * @param takenIndexNames index names that already belong to other tables, see [indexNames]
+     */
+    internal fun generateTableSchema(
+        queue: Queue<*>,
+        existingTable: Table?,
+        idRange: IdRange,
+        takenIndexNames: Set<String> = emptySet()
+    ): Schema {
+        val mutableSchema = MutableSchema(takenIndexNames)
 
         // table
         forTable(queue, existingTable, mutableSchema, idRange)
@@ -44,6 +53,23 @@ internal object SchemaGenerator {
         return Schema(mutableSchema.tables, mutableSchema.indexes)
     }
 
+    /**
+     * Names of all indexes that the table of [queue] must have
+     */
+    internal fun indexNames(queue: Queue<*>): Set<String> {
+        val result = mutableSetOf(shardIndexName(queue.dbTableName), scheduledAtIndexName(queue.dbTableName))
+        queue.metadata.fields.forEach { metaField ->
+            val suffix = when (metaField.dbIndexType) {
+                MetaIndexType.NO_INDEX -> return@forEach
+                MetaIndexType.JUST_INDEX -> JUST_INDEX_SUFFIX
+                MetaIndexType.ALL_LIVE_UNIQUE_INDEX -> STRICT_UNIQUE_INDEX_SUFFIX
+                MetaIndexType.UNTOUCHED_UNIQUE_INDEX -> PENDING_UNIQUE_INDEX_SUFFIX
+            }
+            result += QueueHelpers.generateMetaColumnIndexName(queue.dbTableName, metaField.name, suffix)
+        }
+        return result
+    }
+
     internal fun generateRenameTableSchema(queue: Queue<*>, existingTable: Table?, newQueueName: String): Schema {
         if (existingTable == null) {
             // Rename only existing tables
@@ -51,9 +77,22 @@ internal object SchemaGenerator {
         }
 
         val newDatabaseTableName = QueueHelpers.generateQueueDbName(newQueueName)
-        val statements = mutableListOf(
+
+        // The index names are derived from the table name, so the indexes are renamed with the table. Otherwise a new
+        // queue with the old name can't create its own indexes: the names are taken. All in ONE statement string =>
+        // executeSchemaStatements runs them in a single implicit transaction, and the table never moves without its indexes
+        val renameStatements = mutableListOf(
             "alter table if exists ${queue.dbTableName} RENAME TO $newDatabaseTableName"
         )
+        val newIndexNames = allPossibleIndexNames(queue, newDatabaseTableName)
+        // Names cut to the max length can be equal to each other or to the table name. Such an index keeps its old name
+        val usedNames = mutableSetOf(newDatabaseTableName)
+        allPossibleIndexNames(queue, queue.dbTableName).forEachIndexed { index, oldIndexName ->
+            if (existingTable.hasIndex(oldIndexName) && usedNames.add(newIndexNames[index])) {
+                renameStatements += "alter index if exists $oldIndexName rename to ${newIndexNames[index]}"
+            }
+        }
+        val statements = mutableListOf(renameStatements.joinToString(separator = "; "))
 
         // The put function name and body are derived from the queue name/table, so on rename we drop the old
         // function and (if enabled) create one bound to the new table. Only MAIN queues have put functions.
@@ -160,13 +199,9 @@ internal object SchemaGenerator {
     }
 
     private fun forShard(queue: Queue<*>, existingTable: Table?, mutableSchema: MutableSchema) {
-        val indexName = queue.dbTableName + "_" + Const.SHARD_COLUMN_NAME
-        val indexStatement =
-            "create index concurrently if not exists $indexName on ${queue.dbTableName}(${Const.SHARD_COLUMN_NAME})"
-
-        val hasIndex = existingTable.hasIndex(indexName)
-        if (!hasIndex) {
-            mutableSchema.indexes += indexStatement
+        val indexName = shardIndexName(queue.dbTableName)
+        createIndexIfNeeded(existingTable, indexName, mutableSchema) { name ->
+            "create index concurrently $name on ${queue.dbTableName}(${Const.SHARD_COLUMN_NAME})"
         }
     }
 
@@ -180,14 +215,59 @@ internal object SchemaGenerator {
         }
 
         // index
-        val indexName = queue.dbTableName + "_" + Const.SCHEDULED_AT_COLUMN_NAME
-        val indexStatement =
-            "create index concurrently if not exists $indexName on ${queue.dbTableName}(${Const.SCHEDULED_AT_COLUMN_NAME})"
-
-        val hasIndex = existingTable.hasIndex(indexName)
-        if (!hasIndex) {
-            mutableSchema.indexes += indexStatement
+        val indexName = scheduledAtIndexName(queue.dbTableName)
+        createIndexIfNeeded(existingTable, indexName, mutableSchema) { name ->
+            "create index concurrently $name on ${queue.dbTableName}(${Const.SCHEDULED_AT_COLUMN_NAME})"
         }
+    }
+
+    /**
+     * Adds the statements that give the table a working index [indexName]
+     *
+     * @param createStatement makes the "create index" statement. Gets the index name, with "if not exists" in front of it
+     * when it is needed
+     */
+    private fun createIndexIfNeeded(
+        existingTable: Table?,
+        indexName: String,
+        mutableSchema: MutableSchema,
+        createStatement: (name: String) -> String
+    ) {
+        val isInvalid = existingTable.hasInvalidIndex(indexName)
+        if (existingTable.hasIndex(indexName) && !isInvalid) {
+            return
+        }
+
+        if (isInvalid) {
+            // Only one instance at a time may run this pair, see SchemaHelpers.createOrUpdateQueues
+            mutableSchema.indexes += "drop index concurrently if exists $indexName"
+        }
+
+        // "if not exists" is for another instance that creates the same index at the same time. If the name belongs to
+        // another table, it would skip the index silently, and the statement has to fail instead
+        val isNameTaken = indexName in mutableSchema.takenIndexNames
+        mutableSchema.indexes += createStatement(if (isNameTaken) indexName else "if not exists $indexName")
+    }
+
+    private fun shardIndexName(tableName: String) = columnIndexName(tableName, Const.SHARD_COLUMN_NAME)
+
+    private fun scheduledAtIndexName(tableName: String) = columnIndexName(tableName, Const.SCHEDULED_AT_COLUMN_NAME)
+
+    // PostgreSQL cuts a long name silently, so cut it the same way to find the index by its name later
+    private fun columnIndexName(tableName: String, columnName: String): String {
+        return "${tableName}_$columnName".take(Const.MAX_DATABASE_OBJECT_NAME_LENGTH)
+    }
+
+    // Every index name the table can have, whatever the options of the meta fields are now. The order depends only on
+    // the queue, so the names for two table names match one to one
+    private fun allPossibleIndexNames(queue: Queue<*>, tableName: String): List<String> {
+        val result = mutableListOf(shardIndexName(tableName), scheduledAtIndexName(tableName))
+        queue.metadata.fields.forEach { metaField ->
+            listOf(JUST_INDEX_SUFFIX, STRICT_UNIQUE_INDEX_SUFFIX, PENDING_UNIQUE_INDEX_SUFFIX).forEach { suffix ->
+                result += QueueHelpers.generateMetaColumnIndexName(tableName, metaField.name, suffix)
+            }
+        }
+        return result
     }
 
     private fun forRemainingAttemptsColumn(queue: Queue<*>, existingTable: Table?, mutableSchema: MutableSchema) {
@@ -219,9 +299,9 @@ internal object SchemaGenerator {
         }
 
         // index
-        val justIndexName = QueueHelpers.generateMetaColumnIndexName(queue.dbTableName, metaField.name, "j")
-        val strictUniqueIndexName = QueueHelpers.generateMetaColumnIndexName(queue.dbTableName, metaField.name, "su")
-        val pendingUniqueIndexName = QueueHelpers.generateMetaColumnIndexName(queue.dbTableName, metaField.name, "pu")
+        val justIndexName = QueueHelpers.generateMetaColumnIndexName(queue.dbTableName, metaField.name, JUST_INDEX_SUFFIX)
+        val strictUniqueIndexName = QueueHelpers.generateMetaColumnIndexName(queue.dbTableName, metaField.name, STRICT_UNIQUE_INDEX_SUFFIX)
+        val pendingUniqueIndexName = QueueHelpers.generateMetaColumnIndexName(queue.dbTableName, metaField.name, PENDING_UNIQUE_INDEX_SUFFIX)
 
         val hasJustIndex = existingTable.hasIndex(justIndexName)
         val hasStrictUniqueIndex = existingTable.hasIndex(strictUniqueIndexName)
@@ -248,11 +328,8 @@ internal object SchemaGenerator {
             }
 
             MetaIndexType.JUST_INDEX -> {
-                val createIndexStatement =
-                    "create index concurrently if not exists $justIndexName on ${queue.dbTableName}(${metaField.dbColumnName})"
-
-                if (!hasJustIndex) {
-                    mutableSchema.indexes += createIndexStatement
+                createIndexIfNeeded(existingTable, justIndexName, mutableSchema) { name ->
+                    "create index concurrently $name on ${queue.dbTableName}(${metaField.dbColumnName})"
                 }
                 if (hasStrictUniqueIndex) {
                     mutableSchema.indexes += dropStrictUniqueIndexStatement
@@ -263,17 +340,15 @@ internal object SchemaGenerator {
             }
 
             MetaIndexType.ALL_LIVE_UNIQUE_INDEX -> {
-                val createIndexStatement = """
-                    create unique index concurrently if not exists $strictUniqueIndexName
-                    on ${queue.dbTableName}(${metaField.dbColumnName})
-                    where (${Const.REMAINING_ATTEMPTS_COLUMN_NAME} > 0)
-                """.trimIndent()
-
                 if (hasJustIndex) {
                     mutableSchema.indexes += dropJustIndexStatement
                 }
-                if (!hasStrictUniqueIndex) {
-                    mutableSchema.indexes += createIndexStatement
+                createIndexIfNeeded(existingTable, strictUniqueIndexName, mutableSchema) { name ->
+                    """
+                    create unique index concurrently $name
+                    on ${queue.dbTableName}(${metaField.dbColumnName})
+                    where (${Const.REMAINING_ATTEMPTS_COLUMN_NAME} > 0)
+                    """.trimIndent()
                 }
                 if (hasPendingUniqueIndex) {
                     mutableSchema.indexes += dropPendingUniqueIndexStatement
@@ -281,20 +356,18 @@ internal object SchemaGenerator {
             }
 
             MetaIndexType.UNTOUCHED_UNIQUE_INDEX -> {
-                val createIndexStatement = """
-                    create unique index concurrently if not exists $pendingUniqueIndexName
-                    on ${queue.dbTableName}(${metaField.dbColumnName})
-                    where (${Const.REMAINING_ATTEMPTS_COLUMN_NAME} > 0) and (${Const.PROCESSING_AT_COLUMN_NAME} is null)
-                """.trimIndent()
-
                 if (hasJustIndex) {
                     mutableSchema.indexes += dropJustIndexStatement
                 }
                 if (hasStrictUniqueIndex) {
                     mutableSchema.indexes += dropStrictUniqueIndexStatement
                 }
-                if (!hasPendingUniqueIndex) {
-                    mutableSchema.indexes += createIndexStatement
+                createIndexIfNeeded(existingTable, pendingUniqueIndexName, mutableSchema) { name ->
+                    """
+                    create unique index concurrently $name
+                    on ${queue.dbTableName}(${metaField.dbColumnName})
+                    where (${Const.REMAINING_ATTEMPTS_COLUMN_NAME} > 0) and (${Const.PROCESSING_AT_COLUMN_NAME} is null)
+                    """.trimIndent()
                 }
             }
         }
@@ -408,6 +481,11 @@ internal object SchemaGenerator {
     }
 }
 
+// Suffixes of the meta field indexes, see MetaIndexType
+private const val JUST_INDEX_SUFFIX = "j"
+private const val STRICT_UNIQUE_INDEX_SUFFIX = "su"
+private const val PENDING_UNIQUE_INDEX_SUFFIX = "pu"
+
 // Argument description for the put-function arg like 'meta_priority int default 15'
 private data class PutArg(
     val name: String,
@@ -431,7 +509,7 @@ private const val DOLLAR_QUOTE = "\$kolbasa\$"
 
 
 // Just a holder class for a few mutable lists
-private class MutableSchema {
+private class MutableSchema(val takenIndexNames: Set<String>) {
     val tables = mutableListOf<String>()
     val indexes = mutableListOf<String>()
 }

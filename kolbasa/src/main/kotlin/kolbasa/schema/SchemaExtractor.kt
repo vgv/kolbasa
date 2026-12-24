@@ -14,6 +14,9 @@ private typealias TableName = String
 
 internal object SchemaExtractor {
 
+    // Just a random number, the first key of the advisory lock. The second one is the schema
+    private const val INDEX_LOCK_ID = 1_802_464_354
+
     /**
      * Extracts raw schema information from the database
      *
@@ -37,6 +40,7 @@ internal object SchemaExtractor {
 
             // Collect all indexes, identities and put functions
             val allIndexes = getAllIndexes(connection, connection.schema, tablesAndColumns.keys)
+            val allInvalidIndexes = getInvalidIndexes(connection, connection.schema, tablesAndColumns.keys)
             val allIdentities = getIdentities(connection, connection.schema, tablesAndColumns.keys  )
             val allPutFunctions = getPutFunctions(connection, connection.schema, tablesAndColumns.keys)
 
@@ -45,9 +49,71 @@ internal object SchemaExtractor {
                 val indexes = allIndexes[tableName] ?: emptySet()
                 val identity = allIdentities[tableName]
                 val putFunction = allPutFunctions[tableName]
-                result[tableName] = Table(tableName, columns, indexes, identity, putFunction)
+                val invalidIndexes = allInvalidIndexes[tableName] ?: emptySet()
+                result[tableName] = Table(tableName, columns, indexes, identity, putFunction, invalidIndexes)
             }
             result
+        }
+    }
+
+    /**
+     * Finds which of [indexNames] are taken in the schema, and by which tables
+     *
+     * @return index name to the name of its table. If the name belongs not to an index, but to a table or a sequence,
+     * then to that name itself
+     */
+    internal fun findIndexOwners(dataSource: DataSource, indexNames: Set<String>): Map<IndexName, TableName> {
+        if (indexNames.isEmpty()) {
+            return emptyMap()
+        }
+
+        val sql = """
+            select c.relname as index_name, coalesce(t.relname, c.relname) as table_name
+            from pg_class c
+            join pg_namespace n on n.oid = c.relnamespace
+            left join pg_index i on i.indexrelid = c.oid
+            left join pg_class t on t.oid = i.indrelid
+            where n.nspname = ? and c.relname = any(?::text[])
+        """
+
+        return dataSource.inTransaction { connection ->
+            connection.usePreparedStatement(sql) { preparedStatement ->
+                preparedStatement.setString(1, JdbcHelpers.schemaNameOrDefault(connection.schema))
+                preparedStatement.setArray(2, connection.createArrayOf("text", indexNames.toTypedArray()))
+
+                val result = mutableMapOf<IndexName, TableName>()
+                preparedStatement.executeQuery().use { resultSet ->
+                    while (resultSet.next()) {
+                        result[resultSet.getString("index_name")] = resultSet.getString("table_name")
+                    }
+                }
+                result
+            }
+        }
+    }
+
+    /**
+     * Runs [block] if no other connection creates or drops indexes of the schema now
+     *
+     * Never waits for the lock. A statement that waits is a running transaction, and "create index concurrently" waits
+     * for all of those, so it would be a deadlock with the instance that has the lock.
+     *
+     * @param connection a connection with autocommit on. The lock belongs to the session, not to a transaction
+     * @return the result of [block], or null if another connection has the lock, and [block] didn't run
+     */
+    internal fun <T : Any> tryWithIndexLock(connection: Connection, block: () -> T): T? {
+        val key = "$INDEX_LOCK_ID, ${JdbcHelpers.schemaNameOrDefault(connection.schema).hashCode()}"
+        val locked = connection.useStatement("select pg_try_advisory_lock($key)") { resultSet ->
+            resultSet.next() && resultSet.getBoolean(1)
+        }
+        if (!locked) {
+            return null
+        }
+
+        return try {
+            block()
+        } finally {
+            connection.useStatement { it.execute("select pg_advisory_unlock($key)") }
         }
     }
 
@@ -136,6 +202,60 @@ internal object SchemaExtractor {
             }
         }
 
+        return result
+    }
+
+    /**
+     * Indexes that a failed `create index concurrently` left behind
+     *
+     * An index is invalid while it is being built too, for example by another instance of the application, and such an
+     * index must be left alone. Its builder holds a SHARE UPDATE EXCLUSIVE lock on the table from the first step to the
+     * last one. Autovacuum takes the same lock, but, unlike a client, has no user.
+     */
+    internal fun getInvalidIndexes(
+        connection: Connection,
+        schemaName: String?,
+        tableNames: Set<TableName>
+    ): Map<TableName, Set<IndexName>> {
+        if (tableNames.isEmpty()) {
+            return emptyMap()
+        }
+
+        val sql = """
+            select t.relname as table_name, i.relname as index_name
+            from pg_index
+            join pg_class t on t.oid = pg_index.indrelid
+            join pg_class i on i.oid = pg_index.indexrelid
+            join pg_namespace n on n.oid = t.relnamespace
+            where
+                not pg_index.indisvalid and
+                n.nspname = ? and
+                t.relname = any(?::text[]) and
+                not exists (
+                    select 1
+                    from pg_locks l
+                    join pg_stat_activity a on a.pid = l.pid
+                    where
+                        l.locktype = 'relation' and
+                        l.database = (select oid from pg_database where datname = current_database()) and
+                        l.relation = t.oid and
+                        l.mode = 'ShareUpdateExclusiveLock' and
+                        l.granted and
+                        a.usesysid is not null
+                )
+        """
+
+        val result = mutableMapOf<TableName, MutableSet<IndexName>>()
+        connection.usePreparedStatement(sql) { preparedStatement ->
+            preparedStatement.setString(1, JdbcHelpers.schemaNameOrDefault(schemaName))
+            preparedStatement.setArray(2, connection.createArrayOf("text", tableNames.toTypedArray()))
+
+            preparedStatement.executeQuery().use { resultSet ->
+                while (resultSet.next()) {
+                    result.getOrPut(resultSet.getString("table_name")) { mutableSetOf() } += resultSet.getString("index_name")
+                }
+            }
+        }
         return result
     }
 

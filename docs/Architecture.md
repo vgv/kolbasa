@@ -803,7 +803,12 @@ A few things happen automatically:
 - **Companion tables.** Enabling DLQ or archive on a queue expands the work to create those companion tables too; you only pass
   the *main* queues.
 - **Concurrent-safe index creation.** Indexes are created with `CREATE INDEX CONCURRENTLY`, so adding a meta-field to an existing
-  queue doesn't lock it against writes.
+  queue doesn't lock it against writes. If PostgreSQL fails to build an index, for example a unique one because the table already
+  has duplicates, the statement is reported in `SchemaResult.failedIndexStatements`, and the next run drops what is left of the
+  index and builds it again. Until then a unique field doesn't deduplicate. When several instances start together, they
+  create and repair indexes one by one, under an advisory lock.
+- **Index names.** They are derived from the names of the table and the meta-field, and `renameQueues` renames the indexes with the
+  table. If the name of a new index already belongs to another table, the statement fails and is reported too.
 
 If you want to review the DDL before running it, `generateCreateOrUpdateStatements` returns the statements without executing them.
 You generally should not modify kolbasa's tables by hand; let schema generation own their structure.
