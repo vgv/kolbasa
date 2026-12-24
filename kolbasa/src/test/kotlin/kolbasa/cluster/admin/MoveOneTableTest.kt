@@ -60,8 +60,7 @@ internal class MoveOneTableTest : AbstractPostgreSQLTest() {
         // send messages to the source database
         val producer = DatabaseProducer(dataSource)
         dataToSend.forEach { (shard, messages) ->
-            val request = SendRequest(messages, SendOptions(shard = shard))
-            request.effectiveShard = ShardId.of(shard)
+            val request = SendRequest(messages, SendOptions(shard = shard)).withEffectiveShard(ShardId.of(shard))
             val (failedCount, result) = producer.send(queue, request)
 
             assertEquals(0, failedCount)

@@ -63,18 +63,18 @@ class ClusterProducer @JvmOverloads constructor(
 ) : Producer {
 
     override fun <Data> send(queue: Queue<Data>, request: SendRequest<Data>): SendResult<Data> {
-        request.effectiveShard = ProducerSchemaHelpers.calculateEffectiveShard(
+        val shard = ProducerSchemaHelpers.calculateEffectiveShard(
             sendOptions = request.options,
             shardStrategy = shardStrategy
         )
 
         val topology = cluster.getTopology()
-        val producer = topology.getProducer(this, request.effectiveShard) { nodeId, dataSource ->
+        val producer = topology.getProducer(this, shard) { nodeId, dataSource ->
             val p = ConnectionAwareDatabaseProducer(nodeId, options)
             DatabaseProducer(dataSource, p)
         }
 
-        return producer.send(queue, request)
+        return producer.send(queue, request.withEffectiveShard(shard))
     }
 
     override fun <Data> sendAsync(queue: Queue<Data>, request: SendRequest<Data>): CompletableFuture<SendResult<Data>> {

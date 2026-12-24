@@ -34,4 +34,17 @@ class SendRequestTest {
         val requestFromSequence = sendRequest.chunked(messages.size + 1).first()
         assertSame(sendRequest, requestFromSequence)
     }
+
+    @Test
+    fun testWithEffectiveShard() {
+        val sendRequest = SendRequest((1..100).map { SendMessage(it) }, SendOptions(chunkSize = 10))
+
+        val shardRequest = sendRequest.withEffectiveShard(ShardId.of(123))
+
+        assertEquals(sendRequest, shardRequest)
+        assertEquals(ShardId.of(123), shardRequest.effectiveShard)
+        shardRequest.chunked(10).forEach { chunk -> assertEquals(ShardId.of(123), chunk.effectiveShard) }
+        // The request of the caller stays as it was
+        assertEquals(ShardId.MIN_SHARD_ID, sendRequest.effectiveShard)
+    }
 }

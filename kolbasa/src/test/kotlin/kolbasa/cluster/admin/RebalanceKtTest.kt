@@ -99,8 +99,7 @@ internal class RebalanceKtTest : AbstractPostgreSQLTest() {
             val request = SendRequest<Int>(
                 (1..rowsPerShard).map { SendMessage(it) },
                 SendOptions(shard = shard)
-            )
-            request.effectiveShard = ShardId.of(shard)
+            ).withEffectiveShard(ShardId.of(shard))
             assertEquals(0, producer.send(QUEUE, request).failedMessages)
         }
 

@@ -81,7 +81,20 @@ data class SendRequest<Data> @JvmOverloads constructor(
     // Effective shard, depends of many factors
     // ----------------------------------------------------------------------------------------------
     internal var effectiveShard: ShardId = ShardId.MIN_SHARD_ID
+        private set
     // ----------------------------------------------------------------------------------------------
+
+    /**
+     * Create a new [SendRequest] with the same data and options, but for the given shard.
+     *
+     * Always a copy: the caller owns this request and may send it many times, also at the same time. Every send picks
+     * its own shard, so the shard can't be written to the request that all of them share.
+     */
+    internal fun withEffectiveShard(shard: ShardId): SendRequest<Data> {
+        val shardCopy = this.copy()
+        shardCopy.effectiveShard = shard
+        return shardCopy
+    }
 
     /**
      * Create a new [SendRequest] with the same options, but with a subset of the data
