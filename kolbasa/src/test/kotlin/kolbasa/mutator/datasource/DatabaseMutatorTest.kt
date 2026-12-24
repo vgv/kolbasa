@@ -282,6 +282,24 @@ class DatabaseMutatorTest : AbstractPostgreSQLTest() {
     }
 
     @Test
+    fun testSimpleMutate_Filter_TruncatedOnlyWhenSomethingIsLeftOut() {
+        val messages = 10
+        val data = (1..messages).map { SendMessage(it.toString(), MetaValues.of(FIELD.value(it))) }
+        DatabaseProducer(dataSource).send(queue, data).throwExceptionIfAny()
+
+        // limit => is the list truncated?
+        val limits = mapOf(messages - 1 to true, messages to false, messages + 1 to false)
+        limits.forEach { (limit, truncated) ->
+            val mutator = DatabaseMutator(dataSource, MutatorOptions(maxMutatedMessagesKeepInMemory = limit))
+            val result = mutator.mutate(queue, listOf(AddRemainingAttempts(1))) { FIELD lessEq messages }
+
+            assertEquals(messages, result.mutatedMessages, "limit=$limit")
+            assertEquals(minOf(limit, messages), result.messages.size, "limit=$limit")
+            assertEquals(truncated, result.truncated, "limit=$limit")
+        }
+    }
+
+    @Test
     fun testMutate_CheckDurationBiggerThanMaxInt() {
         createGarbage()
 
