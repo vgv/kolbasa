@@ -495,6 +495,51 @@ class DatabaseConsumerTest : AbstractPostgreSQLTest() {
         }
     }
 
+    @Test
+    fun testReceive_OrCondition_DelayedMessages() {
+        val data = "bugaga"
+
+        val messages = listOf(
+            SendMessage(data, MetaValues.of(FIELD.value(123)), MessageOptions(delay = Duration.ofHours(1))),
+            SendMessage(data, MetaValues.of(FIELD.value(456)), MessageOptions(delay = Duration.ofHours(1)))
+        )
+
+        val producer = DatabaseProducer(dataSource)
+        producer.send(queue, messages)
+
+        val consumer = DatabaseConsumer(dataSource)
+
+        // Receiving without a filter returns no messages
+        assertNull(consumer.receive(queue))
+
+        // Receiving with an OR condition must not return delayed messages either
+        assertNull(consumer.receive(queue) { (FIELD eq 123) or (FIELD eq 456) })
+    }
+
+    @Test
+    fun testReceive_OrCondition_InFlightMessages() {
+        val data = "bugaga"
+
+        val messages = listOf(
+            SendMessage(data, MetaValues.of(FIELD.value(123))),
+            SendMessage(data, MetaValues.of(FIELD.value(456)))
+        )
+
+        val producer = DatabaseProducer(dataSource)
+        producer.send(queue, messages)
+
+        val consumer = DatabaseConsumer(dataSource)
+
+        // Read all messages
+        consumer.receive(queue, limit = messages.size)
+
+        // Receiving without a filter returns no messages
+        assertNull(consumer.receive(queue))
+
+        // Receiving with an OR condition must not return in-flight messages either
+        assertNull(consumer.receive(queue) { (FIELD eq 123) or (FIELD eq 456) })
+    }
+
     private fun compareTimestamps(first: Instant, second: Instant, delta: Duration = Duration.ofMillis(50)): Boolean {
         val diff = Duration.between(first, second).abs()
         return diff < delta
