@@ -3,6 +3,7 @@ package kolbasa.butcher
 import com.github.ajalt.mordant.rendering.AnsiLevel
 import com.github.ajalt.mordant.terminal.Terminal
 import com.github.ajalt.mordant.terminal.TerminalRecorder
+import kolbasa.cluster.admin.MoveBatchResult
 import kolbasa.cluster.admin.ShardDiff
 import kolbasa.cluster.admin.ShardOwnership
 import kolbasa.producer.ShardId
@@ -35,7 +36,7 @@ class ConsoleProgressCallbackTest {
 
     @Test
     fun testBatchLineCarriesAllThreeNumbers() {
-        callback.tableMoveProgress("q_orders", from, to, 1_000, 10_000L, 10_200_200L)
+        callback.tableMoveProgress("q_orders", from, to, batch(1_000, 10_000L, 10_200_200L))
 
         // Grouped digits: the interesting part of 10200200 is how many digits it has
         assertTrue(
@@ -46,7 +47,7 @@ class ConsoleProgressCallbackTest {
 
     @Test
     fun testProgressCarriesNoAnsiCodes() {
-        callback.tableMoveProgress("q_orders", from, to, 1_000, 1_000L, 1_000L)
+        callback.tableMoveProgress("q_orders", from, to, batch(1_000, 1_000L, 1_000L))
 
         // Nothing here may reach grep as an escape sequence or as a line that never ends
         assertTrue(!recorder.stdout().contains('\u001B'), recorder.stdout())
@@ -56,7 +57,7 @@ class ConsoleProgressCallbackTest {
 
     @Test
     fun testEveryBatchIsPrintedWhenThereIsNoTerminalToRewrite() {
-        repeat(50) { callback.tableMoveProgress("q_orders", from, to, 1_000, (it + 1) * 1_000L, (it + 1) * 1_000L) }
+        repeat(50) { callback.tableMoveProgress("q_orders", from, to, batch(1_000, (it + 1) * 1_000L, (it + 1) * 1_000L)) }
 
         // A redirected run gets one line per batch. That is 10 000 lines for a 10M-row queue, which is the
         // reason this used to be throttled - see the class KDoc, which still describes a throttle
@@ -74,9 +75,9 @@ class ConsoleProgressCallbackTest {
 
     @Test
     fun testEveryTableGetsItsOwnSummary() {
-        callback.tableMoveProgress("q_orders", from, to, 1_000, 1_000L, 1_000L)
+        callback.tableMoveProgress("q_orders", from, to, batch(1_000, 1_000L, 1_000L))
         callback.tableMoveFinished("q_orders", from, to, 10_000L)
-        callback.tableMoveProgress("q_payments", from, to, 1_000, 1_000L, 11_000L)
+        callback.tableMoveProgress("q_payments", from, to, batch(1_000, 1_000L, 11_000L))
         callback.tableMoveFinished("q_payments", from, to, 10_000L)
 
         val summaries = recorder.stdout().lines().filter { it.contains("finished, migrated rows") }
@@ -85,6 +86,17 @@ class ConsoleProgressCallbackTest {
     }
 
     private fun shards(vararg numbers: Int): List<ShardId> = numbers.map(ShardId::of)
+
+    /**
+     * A batch that moved every row it took
+     */
+    private fun batch(rowsMoved: Int, tableRowsMoved: Long, totalRowsMoved: Long) = MoveBatchResult(
+        rowsMoved = rowsMoved,
+        newIds = emptyMap(),
+        droppedDuplicates = emptyList(),
+        tableRowsMoved = tableRowsMoved,
+        totalRowsMoved = totalRowsMoved
+    )
 
     /**
      * One `stable on node-01 => migrating to node-02` diff per shard

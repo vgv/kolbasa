@@ -1,5 +1,6 @@
 package kolbasa.cluster.admin
 
+import kolbasa.producer.Id
 import kolbasa.producer.ShardId
 import kolbasa.schema.*
 import kolbasa.utils.JdbcHelpers.usePreparedStatement
@@ -36,32 +37,41 @@ internal class MoveOneTable(
 
         moveProgressCallback.tableMoveStarted(dbTableName, sourceNode, targetNode)
 
+        var tableRowsHandled: Long = 0
         var tableRowsMoved: Long = 0
         do {
             // move one batch
-            val movedRows = moveOneBatch(insertQuery, selectQuery, columns, dbTableName)
-            tableRowsMoved += movedRows
-            totalRowsMoved.addAndGet(movedRows.toLong())
+            val batch = moveOneBatch(insertQuery, selectQuery, columns, dbTableName)
+            tableRowsHandled += batch.rowsHandled
+            tableRowsMoved += batch.rowsMoved
+            totalRowsMoved.addAndGet(batch.rowsMoved.toLong())
 
             // An empty batch is how the loop learns the table is done, not progress worth reporting
-            if (movedRows > 0) {
-                moveProgressCallback.tableMoveProgress(
-                    tableName = dbTableName,
-                    from = sourceNode,
-                    to = targetNode,
-                    batchRowsMoved = movedRows,
+            if (batch.rowsHandled > 0) {
+                val result = MoveBatchResult(
+                    rowsMoved = batch.rowsMoved,
+                    newIds = batch.newIds,
+                    droppedDuplicates = batch.droppedDuplicates,
                     tableRowsMoved = tableRowsMoved,
                     totalRowsMoved = totalRowsMoved.get()
                 )
+                moveProgressCallback.tableMoveProgress(dbTableName, sourceNode, targetNode, result)
             }
-        } while (movedRows > 0)
+        } while (batch.rowsHandled > 0)
 
         moveProgressCallback.tableMoveFinished(dbTableName, sourceNode, targetNode, tableRowsMoved)
 
-        return tableRowsMoved
+        // move() in Move.kt repeats the table while a pass handles rows from a source, so every row handled counts here,
+        // the dropped duplicates included
+        return tableRowsHandled
     }
 
-    private fun moveOneBatch(insertQuery: String, selectQuery: String, columns: List<Column>, dbTableName: String): Int {
+    private fun moveOneBatch(
+        insertQuery: String,
+        selectQuery: String,
+        columns: List<Column>,
+        dbTableName: String
+    ): BatchOutcome {
         val movedIds = ArrayList<Long>(rowsPerBatch)
 
         // Move rows from the source table to the target table
@@ -83,7 +93,12 @@ internal class MoveOneTable(
             }
         }
 
-        return movedIds.size
+        return BatchOutcome(
+            rowsHandled = movedIds.size,
+            rowsMoved = movedIds.size,
+            newIds = emptyMap(),
+            droppedDuplicates = emptyList()
+        )
     }
 
     private fun moveOneRow(columns: List<Column>, resultSet: ResultSet, targetStmt: PreparedStatement): Long {
@@ -105,6 +120,16 @@ internal class MoveOneTable(
 
         return rowId
     }
+
+    /**
+     * What one batch did, before the running totals are added to it
+     */
+    private class BatchOutcome(
+        val rowsHandled: Int,
+        val rowsMoved: Int,
+        val newIds: Map<Id, Id>,
+        val droppedDuplicates: List<Id>
+    )
 
     private fun moveOneValue(
         columnType: ColumnType,

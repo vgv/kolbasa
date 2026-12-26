@@ -42,7 +42,7 @@ internal fun move(
 
         schemas.forEach { (_, schema) ->
             do {
-                val migratedRows = sources.entries.sumOf { (sourceNode, sourceDataSource) ->
+                val rowsHandled = sources.entries.sumOf { (sourceNode, sourceDataSource) ->
                     val moveOneTable = MoveOneTable(
                         sourceNode = sourceNode,
                         sourceDataSource = sourceDataSource,
@@ -56,7 +56,7 @@ internal fun move(
                     )
                     moveOneTable.move()
                 }
-            } while (migratedRows > 0)
+            } while (rowsHandled > 0)
         }
     }
 }

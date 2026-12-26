@@ -2,6 +2,7 @@ package kolbasa.butcher
 
 import com.github.ajalt.mordant.animation.textAnimation
 import com.github.ajalt.mordant.terminal.Terminal
+import kolbasa.cluster.admin.MoveBatchResult
 import kolbasa.cluster.admin.ProgressCallback
 import kolbasa.cluster.admin.ShardDiff
 import kolbasa.cluster.admin.ShardOwnership
@@ -37,24 +38,15 @@ internal class ConsoleProgressCallback(private val terminal: Terminal) : Progres
         terminal.println("Move table '$tableName' from ${from.id} to ${to.id}")
     }
 
-    override fun tableMoveProgress(
-        tableName: String,
-        from: NodeId,
-        to: NodeId,
-        batchRowsMoved: Int,
-        tableRowsMoved: Long,
-        totalRowsMoved: Long
-    ) {
+    override fun tableMoveProgress(tableName: String, from: NodeId, to: NodeId, batch: MoveBatchResult) {
+        val batchRows = count(batch.rowsMoved.toLong())
+        val tableRows = count(batch.tableRowsMoved)
+        val totalRows = count(batch.totalRowsMoved)
+
         if (progressLine != null) {
-            progressLine.update("$tableName: moved ${count(tableRowsMoved)} rows, total: ${count(totalRowsMoved)} rows")
+            progressLine.update("$tableName: moved $tableRows rows, total: $totalRows rows")
         } else {
-            terminal.println(
-                "$tableName: moved ${count(batchRowsMoved.toLong())} rows, table: ${count(tableRowsMoved)} rows, total: ${
-                    count(
-                        totalRowsMoved
-                    )
-                } rows"
-            )
+            terminal.println("$tableName: moved $batchRows rows, table: $tableRows rows, total: $totalRows rows")
         }
     }
 

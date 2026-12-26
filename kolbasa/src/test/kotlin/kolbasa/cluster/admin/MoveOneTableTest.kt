@@ -138,14 +138,14 @@ internal class MoveOneTableTest : AbstractPostgreSQLTest() {
             while (movedSoFar < migratedItems) {
                 val batchRowsMoved = minOf(migrateBatchSize.toLong(), migratedItems - movedSoFar).toInt()
                 movedSoFar += batchRowsMoved
-                callback.tableMoveProgress(
-                    tableName = queue.dbTableName,
-                    from = SOURCE_NODE,
-                    to = TARGET_NODE,
-                    batchRowsMoved = batchRowsMoved,
+                val batch = MoveBatchResult(
+                    rowsMoved = batchRowsMoved,
+                    newIds = emptyMap(),
+                    droppedDuplicates = emptyList(),
                     tableRowsMoved = movedSoFar,
                     totalRowsMoved = movedSoFar
                 )
+                callback.tableMoveProgress(queue.dbTableName, SOURCE_NODE, TARGET_NODE, batch)
             }
 
             callback.tableMoveFinished(queue.dbTableName, SOURCE_NODE, TARGET_NODE, migratedItems)
