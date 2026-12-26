@@ -107,7 +107,7 @@ internal class MoveKtTest : AbstractPostgreSQLTest() {
             lock.close()
         }
 
-        assertEquals(mapOf(QUEUE.dbTableName to mapOf(sourceNode to ROWS_PER_SHARD.toLong())), exception.lockedRows)
+        assertEquals(mapOf(sourceNode to listOf(QUEUE.dbTableName)), exception.lockedRows)
         // Nothing is lost: the locked rows are still on the source, and the free ones did move
         assertEquals(ROWS_PER_SHARD, rowsInShard(dataSource, LOCKED_SHARD))
         assertEquals(ROWS_PER_SHARD, rowsInShard(dataSourceFirstSchema, FREE_SHARD))

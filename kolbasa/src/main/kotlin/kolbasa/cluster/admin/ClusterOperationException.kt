@@ -128,11 +128,11 @@ sealed class ClusterOperationException(override val message: String) : RuntimeEx
      * Nothing is lost: the rows are still on their source nodes and the shards are still migrating. Move the data
      * again once the lock is gone, then finalize.
      *
-     * @property lockedRows how many rows are left, by table and by the source node that holds them
+     * @property lockedRows the tables that still have such rows, by the source node that holds them
      * @property waited how long the move waited for them
      */
     class LockedRowsException(
-        val lockedRows: Map<String, Map<NodeId, Long>>,
+        val lockedRows: Map<NodeId, List<String>>,
         val waited: Duration
     ) : ClusterOperationException(lockedRowsMessage(lockedRows, waited))
 
@@ -144,17 +144,14 @@ sealed class ClusterOperationException(override val message: String) : RuntimeEx
     )
 }
 
-private fun lockedRowsMessage(lockedRows: Map<String, Map<NodeId, Long>>, waited: Duration): String {
-    var totalRows = 0L
+private fun lockedRowsMessage(lockedRows: Map<NodeId, List<String>>, waited: Duration): String {
     val places = mutableListOf<String>()
-    for ((tableName, rowsByNode) in lockedRows) {
-        for ((node, rows) in rowsByNode) {
-            totalRows += rows
-            places += "$rows in $tableName on ${node.id}"
-        }
+    for ((node, tableNames) in lockedRows) {
+        val tables = tableNames.joinToString(separator = ", ")
+        places += "$tables on ${node.id}"
     }
 
-    return "$totalRows row(s) of the migrating shards stayed locked for ${waited.toSeconds()} s and were not moved: " +
-        places.joinToString(separator = ", ") + ". Another data move may be running, or an open transaction holds " +
+    return "Rows of the migrating shards stayed locked for ${waited.toSeconds()} s and were not moved: " +
+        places.joinToString(separator = "; ") + ". Another data move may be running, or an open transaction holds " +
         "them. The shards are still migrating and nothing is lost: move the data again, then finalize"
 }

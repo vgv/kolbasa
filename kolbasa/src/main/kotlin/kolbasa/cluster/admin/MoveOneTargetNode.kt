@@ -4,7 +4,6 @@ import kolbasa.cluster.Shards
 import kolbasa.schema.NodeId
 import kolbasa.schema.Table
 import kolbasa.utils.JdbcHelpers.readBoolean
-import kolbasa.utils.JdbcHelpers.readLong
 import java.time.Duration
 import java.util.concurrent.atomic.AtomicLong
 import javax.sql.DataSource
@@ -37,18 +36,19 @@ internal class MoveOneTargetNode(
 
             // The rows a batch skipped were locked a moment ago. By now the lock is usually gone, and the next round
             // takes them
-            tablesLeft = tablesWithRows(tablesLeft)
-            if (tablesLeft.isEmpty()) {
+            val rowsLeft: Map<NodeId, List<String>> = tablesWithRows(tablesLeft)
+            if (rowsLeft.isEmpty()) {
                 break
             }
+            val tableNamesLeft = rowsLeft.values.flatten().toSet()
+            tablesLeft = tablesLeft.filter { table -> table.name in tableNamesLeft }
 
             if (roundRowsHandled > 0) {
                 lastProgress = System.nanoTime()
             } else {
                 val waited = Duration.ofNanos(System.nanoTime() - lastProgress)
                 if (waited >= lockedRowsTimeout) {
-                    val lockedRows = countRows(tablesLeft)
-                    throw ClusterOperationException.LockedRowsException(lockedRows, waited)
+                    throw ClusterOperationException.LockedRowsException(rowsLeft, waited)
                 }
                 Thread.sleep(LOCKED_ROWS_PAUSE.toMillis())
             }
@@ -86,40 +86,24 @@ internal class MoveOneTargetNode(
     }
 
     /**
-     * The [tables] that still have rows of [shards] on one of [sources]
+     * The names of the [tables] that still have rows of [shards], by the source node that has them
      *
-     * Reads without a lock, so it sees the rows another transaction holds as well.
+     * A source with none of these rows is not in the result. Reads without a lock, so it sees the rows another
+     * transaction holds as well.
      */
-    private fun tablesWithRows(tables: List<Table>): List<Table> {
-        val result = mutableListOf<Table>()
-        for (table in tables) {
-            val query = "select exists(select 1 from ${table.name} where ${shards.asWhereClause})"
-            val hasRows = sources.values.any { source -> source.readBoolean(query) }
-            if (hasRows) {
-                result += table
-            }
-        }
-
-        return result
-    }
-
-    /**
-     * How many rows of [shards] each of [tables] still has, by the source node that holds them
-     */
-    private fun countRows(tables: List<Table>): Map<String, Map<NodeId, Long>> {
-        val result = sortedMapOf<String, Map<NodeId, Long>>()
-        for (table in tables) {
-            val query = "select count(*) from ${table.name} where ${shards.asWhereClause}"
-            val rowsByNode = sortedMapOf<NodeId, Long>()
-            for ((node, source) in sources) {
-                val rows = source.readLong(query)
-                if (rows > 0) {
-                    rowsByNode[node] = rows
+    private fun tablesWithRows(tables: List<Table>): Map<NodeId, List<String>> {
+        val result = linkedMapOf<NodeId, List<String>>()
+        for ((node, source) in sources) {
+            val tableNames = mutableListOf<String>()
+            for (table in tables) {
+                val query = "select exists(select 1 from ${table.name} where ${shards.asWhereClause})"
+                if (source.readBoolean(query)) {
+                    tableNames += table.name
                 }
             }
 
-            if (rowsByNode.isNotEmpty()) {
-                result[table.name] = rowsByNode
+            if (tableNames.isNotEmpty()) {
+                result[node] = tableNames
             }
         }
 
