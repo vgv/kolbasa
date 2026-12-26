@@ -2,17 +2,16 @@ package kolbasa.cluster.admin
 
 import kolbasa.producer.ShardId
 import kolbasa.schema.NodeId
-import javax.sql.DataSource
 
 /**
  * Reports what a migration is doing while it does it
  *
- * A migration of a large queue can run for a long time, so the three `move` methods are called as the work
+ * A migration of a large queue can run for a long time, so the three `tableMove` methods are called as the work
  * goes: once per table and node pair at the start and the end, and once per batch of rows in between. The
  * other two are called once, when a step has finished and the shard table has been updated.
  *
  * A rebalance or a node drain runs those steps over and over, a batch of shards at a time. Each round
- * starts with [rebalanceRoundStart], the whole run ends with [rebalanceFinished], and in between every
+ * starts with [rebalanceRoundStarted], the whole run ends with [rebalanceFinished], and in between every
  * round reports its three steps as usual.
  *
  * Every method does nothing by default, so an implementation only overrides what it wants to hear about, and
@@ -30,17 +29,17 @@ interface ProgressCallback {
      * @param moves the shards this round hands over, by the node taking them over
      * @param shardsLeftToMove how many shards are still to move, this round's included
      */
-    fun rebalanceRoundStart(round: Int, moves: Map<NodeId, List<ShardId>>, shardsLeftToMove: Int) {}
+    fun rebalanceRoundStarted(round: Int, moves: Map<NodeId, List<ShardId>>, shardsLeftToMove: Int) {}
 
     /**
      * The shard table now marks [shards] as migrating to [targetNode]; no data has moved yet
      */
-    fun prepareSuccessful(shards: List<ShardId>, targetNode: NodeId, shardsDiff: List<ShardDiff>) {}
+    fun prepareFinished(shards: List<ShardId>, targetNode: NodeId, shardsDiff: List<ShardDiff>) {}
 
     /**
      * Copying of one table from one node to another is about to start
      */
-    fun moveStart(tableName: String, from: DataSource, to: DataSource) {}
+    fun tableMoveStarted(tableName: String, from: NodeId, to: NodeId) {}
 
     /**
      * One batch of rows has been copied
@@ -50,10 +49,10 @@ interface ProgressCallback {
      * @param tableRowsMoved how many rows have been copied from this table so far, including this batch
      * @param totalRowsMoved how many rows have been copied from all tables so far, including this batch
      */
-    fun moveNextBatch(
+    fun tableMoveProgress(
         tableName: String,
-        from: DataSource,
-        to: DataSource,
+        from: NodeId,
+        to: NodeId,
         batchRowsMoved: Int,
         tableRowsMoved: Long,
         totalRowsMoved: Long
@@ -63,13 +62,13 @@ interface ProgressCallback {
     /**
      * Copying of one table from one node to another has finished, having moved [tableRowsMoved] rows in total
      */
-    fun moveEnd(tableName: String, from: DataSource, to: DataSource, tableRowsMoved: Long) {}
+    fun tableMoveFinished(tableName: String, from: NodeId, to: NodeId, tableRowsMoved: Long) {}
 
 
     /**
      * The migrating shards now belong to their new node, and the migration is over
      */
-    fun finalizeSuccessful(shardsDiff: List<ShardDiff>) {}
+    fun finalizeFinished(shardsDiff: List<ShardDiff>) {}
 
 
     /**

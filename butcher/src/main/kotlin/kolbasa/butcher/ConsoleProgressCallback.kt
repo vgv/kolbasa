@@ -8,7 +8,6 @@ import kolbasa.cluster.admin.ShardOwnership
 import kolbasa.producer.ShardId
 import kolbasa.schema.NodeId
 import java.util.*
-import javax.sql.DataSource
 
 /**
  * Progress of a migration step run by hand
@@ -24,7 +23,7 @@ internal class ConsoleProgressCallback(private val terminal: Terminal) : Progres
         null
     }
 
-    override fun prepareSuccessful(shards: List<ShardId>, targetNode: NodeId, shardsDiff: List<ShardDiff>) {
+    override fun prepareFinished(shards: List<ShardId>, targetNode: NodeId, shardsDiff: List<ShardDiff>) {
         terminal.println("Prepare")
         terminal.println("Shards: ${shards.map { it.id }}")
         terminal.println("Target node: ${targetNode.id}")
@@ -34,14 +33,14 @@ internal class ConsoleProgressCallback(private val terminal: Terminal) : Progres
         }
     }
 
-    override fun moveStart(tableName: String, from: DataSource, to: DataSource) {
-        terminal.println("Move table '$tableName' from $from to $to")
+    override fun tableMoveStarted(tableName: String, from: NodeId, to: NodeId) {
+        terminal.println("Move table '$tableName' from ${from.id} to ${to.id}")
     }
 
-    override fun moveNextBatch(
+    override fun tableMoveProgress(
         tableName: String,
-        from: DataSource,
-        to: DataSource,
+        from: NodeId,
+        to: NodeId,
         batchRowsMoved: Int,
         tableRowsMoved: Long,
         totalRowsMoved: Long
@@ -59,20 +58,20 @@ internal class ConsoleProgressCallback(private val terminal: Terminal) : Progres
         }
     }
 
-    override fun moveEnd(
+    override fun tableMoveFinished(
         tableName: String,
-        from: DataSource,
-        to: DataSource,
+        from: NodeId,
+        to: NodeId,
         tableRowsMoved: Long
     ) {
         // The running line has said its last word for this table; the summary below is the permanent record
         progressLine?.clear()
         terminal.println(
-            "Move table '$tableName' from $from to $to finished, migrated rows: ${count(tableRowsMoved)}"
+            "Move table '$tableName' from ${from.id} to ${to.id} finished, migrated rows: ${count(tableRowsMoved)}"
         )
     }
 
-    override fun finalizeSuccessful(shardsDiff: List<ShardDiff>) {
+    override fun finalizeFinished(shardsDiff: List<ShardDiff>) {
         terminal.println("Finalize")
         terminal.println("Shards moved to stable state (${shardsDiff.size}):")
         shardsDiff.forEach { diff ->

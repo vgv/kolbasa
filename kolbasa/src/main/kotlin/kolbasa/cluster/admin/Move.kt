@@ -42,9 +42,11 @@ internal fun move(
 
         schemas.forEach { (_, schema) ->
             do {
-                val migratedRows = sources.sumOf { sourceDS ->
+                val migratedRows = sources.entries.sumOf { (sourceNode, sourceDataSource) ->
                     val moveOneTable = MoveOneTable(
-                        sourceDataSource = sourceDS,
+                        sourceNode = sourceNode,
+                        sourceDataSource = sourceDataSource,
+                        targetNode = targetNode,
                         targetDataSource = target,
                         moveProgressCallback = progressCallback,
                         shards = shards,

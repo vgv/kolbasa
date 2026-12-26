@@ -63,7 +63,7 @@ internal fun rebalance(
         shardsLeftToMove = plan.totalMoves
 
         val roundMoves = plan.proposedMoves.takeShards(shardsPerRound)
-        progressCallback.rebalanceRoundStart(++round, roundMoves, shardsLeftToMove)
+        progressCallback.rebalanceRoundStarted(++round, roundMoves, shardsLeftToMove)
 
         roundMoves.forEach { (target, shards) ->
             prepare(dataSources, target, shards, progressCallback)

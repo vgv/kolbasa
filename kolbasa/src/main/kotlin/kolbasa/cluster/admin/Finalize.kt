@@ -27,7 +27,7 @@ internal fun finalize(dataSources: Map<NodeId, DataSource>, progressCallback: Pr
 
     // Calculate difference between initial and updated shards and notify
     val updatedShards = ClusterHelpers.readShards(nodes).mergedShards
-    progressCallback.finalizeSuccessful(
+    progressCallback.finalizeFinished(
         shardsDiff = ClusterHelpers.calculateShardsDiff(initialShards, updatedShards)
     )
 }

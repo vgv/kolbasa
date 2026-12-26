@@ -155,8 +155,7 @@ class ClusterHelpersTest : AbstractPostgreSQLTest() {
         val targetNode = nodes.keys.random()
         val dataSourcesWithoutTargetNode = nodes
             .filter { (node, _) -> node != targetNode }
-            .values
-            .toList()
+            .mapKeys { (node, _) -> node.id }
 
         val splitResult = ClusterHelpers.splitNodes(nodes, targetNode.id)
         assertEquals(dataSourcesWithoutTargetNode, splitResult.sourceNodes)

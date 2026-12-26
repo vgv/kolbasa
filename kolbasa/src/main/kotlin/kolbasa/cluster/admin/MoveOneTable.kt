@@ -14,7 +14,9 @@ import java.util.concurrent.atomic.AtomicLong
 import javax.sql.DataSource
 
 internal class MoveOneTable(
+    private val sourceNode: NodeId,
     private val sourceDataSource: DataSource,
+    private val targetNode: NodeId,
     private val targetDataSource: DataSource,
     private val moveProgressCallback: ProgressCallback,
     private val shards: List<ShardId>,
@@ -32,7 +34,7 @@ internal class MoveOneTable(
         val selectQuery = "select $columnsString from $dbTableName where shard in ($shardsString) limit $rowsPerBatch"
         val insertQuery = "insert into $dbTableName ($columnsString) values ($insertQuestionMarks) on conflict do nothing"
 
-        moveProgressCallback.moveStart(dbTableName, sourceDataSource, targetDataSource)
+        moveProgressCallback.tableMoveStarted(dbTableName, sourceNode, targetNode)
 
         var tableRowsMoved: Long = 0
         do {
@@ -43,10 +45,10 @@ internal class MoveOneTable(
 
             // An empty batch is how the loop learns the table is done, not progress worth reporting
             if (movedRows > 0) {
-                moveProgressCallback.moveNextBatch(
+                moveProgressCallback.tableMoveProgress(
                     tableName = dbTableName,
-                    from = sourceDataSource,
-                    to = targetDataSource,
+                    from = sourceNode,
+                    to = targetNode,
                     batchRowsMoved = movedRows,
                     tableRowsMoved = tableRowsMoved,
                     totalRowsMoved = totalRowsMoved.get()
@@ -54,7 +56,7 @@ internal class MoveOneTable(
             }
         } while (movedRows > 0)
 
-        moveProgressCallback.moveEnd(dbTableName, sourceDataSource, targetDataSource, tableRowsMoved)
+        moveProgressCallback.tableMoveFinished(dbTableName, sourceNode, targetNode, tableRowsMoved)
 
         return tableRowsMoved
     }

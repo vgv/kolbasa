@@ -1226,7 +1226,7 @@ The check results are plain data — `result.findings`, `balance.proposedMoves`,
 `migrationState.isClean`, `schemaConsistency.divergencesByTable`, `shardMap.isComplete` — so a program
 decides on the numbers rather than on parsed text. Progress during a long `moveData` is reported through
 `ProgressCallback`; pass `ProgressCallback.Ignore` when nobody is watching. A `rebalanceCluster` or a `drainNodes`
-reports every round through the same callback (`rebalanceRoundStart`, `rebalanceFinished`), and the three
+reports every round through the same callback (`rebalanceRoundStarted`, `rebalanceFinished`), and the three
 steps of each round report themselves as usual.
 
 ## Limitations

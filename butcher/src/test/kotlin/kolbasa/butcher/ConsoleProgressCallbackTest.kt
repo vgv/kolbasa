@@ -3,7 +3,6 @@ package kolbasa.butcher
 import com.github.ajalt.mordant.rendering.AnsiLevel
 import com.github.ajalt.mordant.terminal.Terminal
 import com.github.ajalt.mordant.terminal.TerminalRecorder
-import io.mockk.mockk
 import kolbasa.cluster.admin.ShardDiff
 import kolbasa.cluster.admin.ShardOwnership
 import kolbasa.producer.ShardId
@@ -11,7 +10,6 @@ import kolbasa.schema.NodeId
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import javax.sql.DataSource
 
 /**
  * How migration progress reads when nobody is watching a terminal
@@ -26,8 +24,8 @@ class ConsoleProgressCallbackTest {
     private val terminal = Terminal(terminalInterface = recorder)
     private val callback = ConsoleProgressCallback(terminal)
 
-    private val from = mockk<DataSource>(relaxed = true)
-    private val to = mockk<DataSource>(relaxed = true)
+    private val from = NodeId("node-01")
+    private val to = NodeId("node-02")
 
     @Test
     fun testNonInteractiveTerminalIsNotInteractive() {
@@ -37,7 +35,7 @@ class ConsoleProgressCallbackTest {
 
     @Test
     fun testBatchLineCarriesAllThreeNumbers() {
-        callback.moveNextBatch("q_orders", from, to, 1_000, 10_000L, 10_200_200L)
+        callback.tableMoveProgress("q_orders", from, to, 1_000, 10_000L, 10_200_200L)
 
         // Grouped digits: the interesting part of 10200200 is how many digits it has
         assertTrue(
@@ -48,7 +46,7 @@ class ConsoleProgressCallbackTest {
 
     @Test
     fun testProgressCarriesNoAnsiCodes() {
-        callback.moveNextBatch("q_orders", from, to, 1_000, 1_000L, 1_000L)
+        callback.tableMoveProgress("q_orders", from, to, 1_000, 1_000L, 1_000L)
 
         // Nothing here may reach grep as an escape sequence or as a line that never ends
         assertTrue(!recorder.stdout().contains('\u001B'), recorder.stdout())
@@ -58,7 +56,7 @@ class ConsoleProgressCallbackTest {
 
     @Test
     fun testEveryBatchIsPrintedWhenThereIsNoTerminalToRewrite() {
-        repeat(50) { callback.moveNextBatch("q_orders", from, to, 1_000, (it + 1) * 1_000L, (it + 1) * 1_000L) }
+        repeat(50) { callback.tableMoveProgress("q_orders", from, to, 1_000, (it + 1) * 1_000L, (it + 1) * 1_000L) }
 
         // A redirected run gets one line per batch. That is 10 000 lines for a 10M-row queue, which is the
         // reason this used to be throttled - see the class KDoc, which still describes a throttle
@@ -67,7 +65,7 @@ class ConsoleProgressCallbackTest {
 
     @Test
     fun testAHandDrivenMigrationStillPrintsEveryShard() {
-        callback.prepareSuccessful(shards(0, 1), NodeId("node-02"), diffs(0, 1))
+        callback.prepareFinished(shards(0, 1), NodeId("node-02"), diffs(0, 1))
 
         val output = recorder.stdout()
         assertTrue(output.contains("Target node: node-02"), output)
@@ -76,10 +74,10 @@ class ConsoleProgressCallbackTest {
 
     @Test
     fun testEveryTableGetsItsOwnSummary() {
-        callback.moveNextBatch("q_orders", from, to, 1_000, 1_000L, 1_000L)
-        callback.moveEnd("q_orders", from, to, 10_000L)
-        callback.moveNextBatch("q_payments", from, to, 1_000, 1_000L, 11_000L)
-        callback.moveEnd("q_payments", from, to, 10_000L)
+        callback.tableMoveProgress("q_orders", from, to, 1_000, 1_000L, 1_000L)
+        callback.tableMoveFinished("q_orders", from, to, 10_000L)
+        callback.tableMoveProgress("q_payments", from, to, 1_000, 1_000L, 11_000L)
+        callback.tableMoveFinished("q_payments", from, to, 10_000L)
 
         val summaries = recorder.stdout().lines().filter { it.contains("finished, migrated rows") }
         assertEquals(2, summaries.size, recorder.stdout())

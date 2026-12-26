@@ -16,7 +16,7 @@ import java.util.*
 import javax.sql.DataSource
 
 internal data class SourceAndTargetNodes(
-    val sourceNodes: List<DataSource>,
+    val sourceNodes: Map<NodeId, DataSource>,
     val targetNode: DataSource
 )
 
@@ -344,13 +344,13 @@ internal object ClusterHelpers {
     }
 
     fun splitNodes(nodes: SortedMap<Node, DataSource>, targetNodeId: NodeId): SourceAndTargetNodes {
-        val sourceNodes = mutableListOf<DataSource>()
+        val sourceNodes = linkedMapOf<NodeId, DataSource>()
         var targetNode: DataSource? = null
         for ((node, dataSource) in nodes) {
             if (node.id == targetNodeId) {
                 targetNode = dataSource
             } else {
-                sourceNodes += dataSource
+                sourceNodes[node.id] = dataSource
             }
         }
 
