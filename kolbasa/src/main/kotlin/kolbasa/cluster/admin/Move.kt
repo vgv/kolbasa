@@ -6,8 +6,6 @@ import kolbasa.schema.Node
 import kolbasa.schema.NodeId
 import kolbasa.schema.SchemaExtractor
 import kolbasa.schema.Table
-import kolbasa.utils.JdbcHelpers.readBoolean
-import kolbasa.utils.JdbcHelpers.readLong
 import java.time.Duration
 import java.util.*
 import java.util.concurrent.atomic.AtomicLong
@@ -18,9 +16,8 @@ import javax.sql.DataSource
  * Can be re-run safely if interrupted — INSERT uses ON CONFLICT DO NOTHING,
  * so duplicate rows are silently skipped on retry.
  *
- * A batch skips the rows another transaction holds. So once every table is done, the tables that still have rows of
- * the migrating shards on a source are moved again, until none has. If rounds move nothing for [lockedRowsTimeout]
- * while such rows are still there, the move stops with [ClusterOperationException.LockedRowsException].
+ * Each target node gets its rows through [MoveOneTargetNode]. It stops with
+ * [ClusterOperationException.LockedRowsException] if rows of the migrating shards stay locked for [lockedRowsTimeout].
  */
 internal fun move(
     dataSources: Map<NodeId, DataSource>,
@@ -32,111 +29,33 @@ internal fun move(
     val nodes = ClusterHelpers.readNodes(dataSources)
 
     // tablename => schema
-    val schemas = findAndCompareAllSchemas(
+    val schemas: Map<String, Table> = findAndCompareAllSchemas(
         dataSources.values.toList(),
         includeTables = includeTables,
         excludeTables = excludeTables
     )
 
     // targetnode => shards (which should be migrated to this node)
-    val targetsToShards = findTargetNodeAndShards(nodes)
+    val targetsToShards: Map<NodeId, Shards> = findTargetNodeAndShards(nodes)
 
-    // Rows copied by this call, across every table and node. Lives here and not in MoveOneTable because
-    // that one is rebuilt for every table, source and round, while progress is about the whole run
+    // Rows copied by this call, across every table and node. Lives here because MoveOneTargetNode and MoveOneTable are
+    // rebuilt for every target, table, source and round, while progress is about the whole run
     val totalRowsMoved = AtomicLong(0)
 
     // start move
-    targetsToShards.forEach { (targetNode, shards) ->
+    targetsToShards.forEach { (targetNode, shardsToMove) ->
         val (sources, target) = ClusterHelpers.splitNodes(nodes, targetNode)
-
-        var tables = schemas.values.toList()
-        var lastProgress = System.nanoTime()
-        while (tables.isNotEmpty()) {
-            var roundRowsHandled = 0L
-            for (table in tables) {
-                do {
-                    val rowsHandled = sources.entries.sumOf { (sourceNode, sourceDataSource) ->
-                        val moveOneTable = MoveOneTable(
-                            sourceNode = sourceNode,
-                            sourceDataSource = sourceDataSource,
-                            targetNode = targetNode,
-                            targetDataSource = target,
-                            moveProgressCallback = progressCallback,
-                            shards = shards,
-                            table = table,
-                            rowsPerBatch = 1000,
-                            totalRowsMoved = totalRowsMoved
-                        )
-                        moveOneTable.move()
-                    }
-                    roundRowsHandled += rowsHandled
-                } while (rowsHandled > 0)
-            }
-
-            // The rows a batch skipped were locked a moment ago. By now the lock is usually gone, and the next round
-            // takes them
-            tables = tablesWithRows(sources.values, tables, shards)
-            if (tables.isEmpty()) {
-                break
-            }
-
-            if (roundRowsHandled > 0) {
-                lastProgress = System.nanoTime()
-            } else {
-                val waited = Duration.ofNanos(System.nanoTime() - lastProgress)
-                if (waited >= lockedRowsTimeout) {
-                    val lockedRows = countRows(sources, tables, shards)
-                    throw ClusterOperationException.LockedRowsException(lockedRows, waited)
-                }
-                Thread.sleep(LOCKED_ROWS_PAUSE.toMillis())
-            }
-        }
+        val moveOneTargetNode = MoveOneTargetNode(
+            sources = sources,
+            targetNode = targetNode,
+            targetDataSource = target,
+            shards = shardsToMove,
+            progressCallback = progressCallback,
+            totalRowsMoved = totalRowsMoved,
+            lockedRowsTimeout = lockedRowsTimeout
+        )
+        moveOneTargetNode.move(schemas.values.toList())
     }
-}
-
-/**
- * The [tables] that still have rows of [shards] on one of [sources]
- *
- * Reads without a lock, so it sees the rows another transaction holds as well.
- */
-private fun tablesWithRows(sources: Collection<DataSource>, tables: List<Table>, shards: Shards): List<Table> {
-    val result = mutableListOf<Table>()
-    for (table in tables) {
-        val query = "select exists(select 1 from ${table.name} where ${shards.asWhereClause})"
-        val hasRows = sources.any { source -> source.readBoolean(query) }
-        if (hasRows) {
-            result += table
-        }
-    }
-
-    return result
-}
-
-/**
- * How many rows of [shards] each of [tables] still has, by the source node that holds them
- */
-private fun countRows(
-    sources: Map<NodeId, DataSource>,
-    tables: List<Table>,
-    shards: Shards
-): Map<String, Map<NodeId, Long>> {
-    val result = sortedMapOf<String, Map<NodeId, Long>>()
-    for (table in tables) {
-        val query = "select count(*) from ${table.name} where ${shards.asWhereClause}"
-        val rowsByNode = sortedMapOf<NodeId, Long>()
-        for ((node, source) in sources) {
-            val rows = source.readLong(query)
-            if (rows > 0) {
-                rowsByNode[node] = rows
-            }
-        }
-
-        if (rowsByNode.isNotEmpty()) {
-            result[table.name] = rowsByNode
-        }
-    }
-
-    return result
 }
 
 private fun findTargetNodeAndShards(nodes: SortedMap<Node, DataSource>): Map<NodeId, Shards> {
@@ -202,6 +121,3 @@ private fun partialEq(first: Table, second: Table): Boolean {
 
 // How long rounds may move nothing while rows of the migrating shards are still locked on a source
 private val LOCKED_ROWS_TIMEOUT: Duration = Duration.ofMinutes(1)
-
-// The pause between two rounds that moved nothing, so a locked row is not asked about in a tight loop
-private val LOCKED_ROWS_PAUSE: Duration = Duration.ofSeconds(1)

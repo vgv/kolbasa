@@ -32,7 +32,7 @@ internal class MoveOneTable(
         val columnsString = columns.joinToString(",") { it.name }
         val insertQuestionMarks = columns.joinToString(",") { "?" }
         // A batch takes no row another transaction holds: two moves never take the same row, and neither waits for
-        // the other. The skipped rows stay on the source, and move() in Move.kt comes back for them
+        // the other. The skipped rows stay on the source, and MoveOneTargetNode comes back for them
         val selectQuery = "select $columnsString from $dbTableName where ${shards.asWhereClause} " +
             "limit $rowsPerBatch for update skip locked"
         val insertQuery = "insert into $dbTableName ($columnsString) values ($insertQuestionMarks) on conflict do nothing"
@@ -63,8 +63,8 @@ internal class MoveOneTable(
 
         moveProgressCallback.tableMoveFinished(dbTableName, sourceNode, targetNode, tableRowsMoved)
 
-        // move() in Move.kt repeats the table while a pass handles rows from a source, so every row handled counts here,
-        // the dropped duplicates included
+        // MoveOneTargetNode repeats the table while a pass handles rows from a source, so every row handled counts
+        // here, the dropped duplicates included
         return tableRowsHandled
     }
 
