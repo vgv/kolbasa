@@ -1,7 +1,7 @@
 package kolbasa.cluster.admin
 
+import kolbasa.cluster.Shards
 import kolbasa.producer.Id
-import kolbasa.producer.ShardId
 import kolbasa.schema.*
 import kolbasa.utils.JdbcHelpers.usePreparedStatement
 import kolbasa.utils.JdbcHelpers.useStatement
@@ -20,7 +20,7 @@ internal class MoveOneTable(
     private val targetNode: NodeId,
     private val targetDataSource: DataSource,
     private val moveProgressCallback: ProgressCallback,
-    private val shards: List<ShardId>,
+    private val shards: Shards,
     private val table: Table,
     private val rowsPerBatch: Int,
     private val totalRowsMoved: AtomicLong
@@ -30,9 +30,11 @@ internal class MoveOneTable(
         val dbTableName = table.name
         val columns = table.columns.toList()
         val columnsString = columns.joinToString(",") { it.name }
-        val shardsString = shards.joinToString(",") { it.id.toString() }
         val insertQuestionMarks = columns.joinToString(",") { "?" }
-        val selectQuery = "select $columnsString from $dbTableName where shard in ($shardsString) limit $rowsPerBatch"
+        // A batch takes no row another transaction holds: two moves never take the same row, and neither waits for
+        // the other. The skipped rows stay on the source, and move() in Move.kt comes back for them
+        val selectQuery = "select $columnsString from $dbTableName where ${shards.asWhereClause} " +
+            "limit $rowsPerBatch for update skip locked"
         val insertQuery = "insert into $dbTableName ($columnsString) values ($insertQuestionMarks) on conflict do nothing"
 
         moveProgressCallback.tableMoveStarted(dbTableName, sourceNode, targetNode)

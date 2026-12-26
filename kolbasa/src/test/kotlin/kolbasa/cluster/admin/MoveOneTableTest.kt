@@ -2,6 +2,7 @@ package kolbasa.cluster.admin
 
 import io.mockk.mockk
 import io.mockk.verifySequence
+import kolbasa.cluster.Shards
 import kolbasa.test.AbstractPostgreSQLTest
 import kolbasa.consumer.ReceiveOptions
 import kolbasa.consumer.datasource.DatabaseConsumer
@@ -97,7 +98,7 @@ internal class MoveOneTableTest : AbstractPostgreSQLTest() {
             targetNode = TARGET_NODE,
             targetDataSource = dataSourceFirstSchema,
             moveProgressCallback = callback,
-            shards = shardsToMove.map(ShardId::of),
+            shards = Shards(shardsToMove.map(ShardId::of)),
             table = tableSchema,
             rowsPerBatch = migrateBatchSize,
             totalRowsMoved = AtomicLong()

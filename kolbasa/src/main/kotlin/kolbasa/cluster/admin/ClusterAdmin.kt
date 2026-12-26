@@ -314,6 +314,8 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
      * @throws ClusterOperationException.IncompleteShardMapException if the shard map is not complete, see
      * [initShards] and [syncShards]
      * @throws ClusterOperationException.MigrationAlreadyInFlightException if a shard is already migrating
+     * @throws ClusterOperationException.LockedRowsException if rows of the migrating shards stay locked by another
+     * transaction for a minute. Nothing is lost, the shards are still migrating
      */
     @JvmOverloads
     fun rebalanceCluster(shardsPerRound: Int, progress: ProgressCallback = ProgressCallback.Ignore) {
@@ -367,6 +369,8 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
      * @throws ClusterOperationException.IncompleteShardMapException if the shard map is not complete, see
      * [initShards] and [syncShards]
      * @throws ClusterOperationException.MigrationAlreadyInFlightException if a shard is already migrating
+     * @throws ClusterOperationException.LockedRowsException if rows of the migrating shards stay locked by another
+     * transaction for a minute. Nothing is lost, the shards are still migrating
      */
     @JvmOverloads
     fun drainNodes(
@@ -411,6 +415,8 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
      * [initCluster]
      * @throws ClusterOperationException.IncompleteShardMapException if the shard map is not complete, see
      * [initShards] and [syncShards]
+     * @throws ClusterOperationException.LockedRowsException if rows of the migrating shards stay locked by another
+     * transaction for a minute. Nothing is lost, the shards are still migrating
      */
     @JvmOverloads
     fun moveData(

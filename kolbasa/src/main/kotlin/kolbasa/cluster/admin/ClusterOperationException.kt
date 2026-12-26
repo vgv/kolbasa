@@ -3,6 +3,7 @@ package kolbasa.cluster.admin
 import kolbasa.producer.ShardId
 import kolbasa.schema.IdSchema
 import kolbasa.schema.NodeId
+import java.time.Duration
 
 /**
  * Everything butcher refuses to do, as an exception with a message
@@ -121,10 +122,39 @@ sealed class ClusterOperationException(override val message: String) : RuntimeEx
         "There is no shard map on any node. Initialize the cluster first"
     )
 
+    /**
+     * Some rows of the migrating shards stayed locked by another transaction, so the move could not take them
+     *
+     * Nothing is lost: the rows are still on their source nodes and the shards are still migrating. Move the data
+     * again once the lock is gone, then finalize.
+     *
+     * @property lockedRows how many rows are left, by table and by the source node that holds them
+     * @property waited how long the move waited for them
+     */
+    class LockedRowsException(
+        val lockedRows: Map<String, Map<NodeId, Long>>,
+        val waited: Duration
+    ) : ClusterOperationException(lockedRowsMessage(lockedRows, waited))
+
     class ShardsAlreadyInitializedException(
         val shards: List<ShardId>
     ) : ClusterOperationException(
         "Shard(s) ${shards.sorted().joinToString(separator = ", ") { it.id.toString() }} have a node already. " +
             "Initializing gives a node only to a shard that has none: to change the node of a shard, migrate it"
     )
+}
+
+private fun lockedRowsMessage(lockedRows: Map<String, Map<NodeId, Long>>, waited: Duration): String {
+    var totalRows = 0L
+    val places = mutableListOf<String>()
+    for ((tableName, rowsByNode) in lockedRows) {
+        for ((node, rows) in rowsByNode) {
+            totalRows += rows
+            places += "$rows in $tableName on ${node.id}"
+        }
+    }
+
+    return "$totalRows row(s) of the migrating shards stayed locked for ${waited.toSeconds()} s and were not moved: " +
+        places.joinToString(separator = ", ") + ". Another data move may be running, or an open transaction holds " +
+        "them. The shards are still migrating and nothing is lost: move the data again, then finalize"
 }
