@@ -434,9 +434,11 @@ Two properties matter operationally:
   just run it again. It picks up where it left off and is finished when it reports nothing left to move.
   The one exception is a message that gets a new id (see below): interrupted at the wrong moment, it can end up
   on the target twice, under two new ids.
-- **It validates schemas first.** Before moving anything, butcher checks that every table to be moved has the
-  same shape across all nodes. On a mismatch it stops with `InconsistentSchemaException` rather than risk
-  copying rows into a differently-shaped table.
+- **It validates schemas first, but only roughly.** Before moving anything, butcher checks that every table to be
+  moved has the same number of columns and the same number of indexes on all nodes that have it. On a mismatch
+  it stops with `InconsistentSchemaException` rather than risk copying rows into a differently-shaped table. It
+  doesn't notice a column with another name or type, or a table that is missing on a node. For that, run
+  `check-cluster --checks=schema-consistency` before the migration.
 
 Almost every message moves as it is, with its id. Two kinds of messages don't, and butcher prints a yellow line
 for every one of them and a summary for the table:
@@ -465,11 +467,14 @@ being investigated — and there's no point spending a long migration relocating
 skip such tables and move only the queues that actually matter:
 
 ```sh
-# Move only the live queues …
-butcher -c cluster.conf move-data --include-tables=q_orders,q_payments
+# Move only the live queues, here `orders` with its DLQ and archive, and `payments` …
+butcher -c cluster.conf move-data --include-tables=q_orders,q_orders_dlq,q_orders_arc,q_payments
 # … or move everything except a scratch/abandoned table.
 butcher -c cluster.conf move-data --exclude-tables=q_experiment_tmp
 ```
+
+These are names of tables, not of queues. A queue's DLQ (`_dlq`) and archive (`_arc`) are tables of their own, so name
+them too. The rows of a skipped table stay on the source node, and after `finalize-migration` nobody reads them there.
 
 `move-data` does not touch `q__shard`. Routing is unchanged by it — production is already going to the target
 (that happened at `prepare`); this step only drains the source's backlog across.
@@ -649,8 +654,9 @@ database to a cluster" in
 https://github.com/vgv/kolbasa/blob/main/docs/Cluster%20architecture.md#from-a-standalone-database-to-a-cluster
 ```
 
-Such a node was used without a cluster. Its messages are spread over all 1024 shards, and most of the shards will
-go to the other nodes. Consumers read a shard only on the node that owns it, so those messages will never be read.
+Such a node was used without a cluster, so all its messages are in shard `0`. The new map gives shard `0` to the node
+with the smallest id. Consumers read a shard only on the node that owns it, so if that is another node, those messages
+will never be read.
 With `--target=node-03` the node gets every shard, and its messages stay readable. `rebalance-cluster` then moves
 shards to the other nodes together with their messages. The node that gets every shard is never warned about,
 and neither is a node alone in its config. The warning is not a refusal: answer no to stop. On a cluster that
@@ -1170,7 +1176,7 @@ the fix:
 |---|---|---|
 | shard already belongs to the target | `prepare-migration --target=X` for a shard node X already owns. | Pick a different target, or drop that shard from `--shards`. |
 | target is not a node of this cluster | `--target` isn't the id of any node in the cluster. | Re-run `check-cluster --checks=shard-balance` and copy the exact node id from the `--target=…` line it prints. |
-| table schemas differ between nodes | `move-data` found a table whose shape differs between nodes. | Resolve the drift first — run `check-cluster --checks=schema-consistency` to see exactly what differs, then re-run schema generation (start a `Cluster` against the lagging node) or restore the missing objects. Then re-run `move-data`. |
+| table schemas differ between nodes | `move-data` found a table with a different number of columns or indexes on different nodes. | Resolve the drift first — run `check-cluster --checks=schema-consistency` to see exactly what differs, then re-run schema generation (start a `Cluster` against the lagging node) or restore the missing objects. Then re-run `move-data`. |
 | rows are locked by another transaction | `move-data` could not take some rows for a minute: another transaction on the source node holds them. It can be another `move-data`, or an application that receives messages and does its own long work in the same transaction. The message names the nodes and the tables. | Nothing is lost, and the shards are still migrating. Wait for that transaction or end it, then run `move-data` again. |
 | no free id on the target node | `move-data` has to give new ids to some messages (see [`move-data`](#move-data)), but messages that are already on the target have the next ids of the table. | Nothing is lost, and the shards are still migrating. Usually it means that two nodes have one bucket: fix that first, see [Message IDs.md](Message%20IDs.md#how-buckets-are-assigned), then run `move-data` again. |
 | shards are already migrating | `rebalance-cluster` or `drain-nodes` on a cluster where something is mid-migration: an interrupted run of either, or a hand-driven migration in progress. The message counts the shards and names the nodes they are going to. | Finish that migration: `move-data` until it reports zero, then `finalize-migration`. Then run the command again; it picks up from the distribution it finds. `check-cluster --checks=migration-state` is the same information in advance. |

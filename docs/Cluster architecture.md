@@ -247,7 +247,7 @@ message of one producer, give it `Fixed(n)`:
 
 | Strategy | Behavior |
 |---|---|
-| `Random` | A fresh random shard per message — spreads load evenly. |
+| `Random` | A fresh random shard per `send()` call, the same for all its messages — spreads load evenly. |
 | `Fixed(n)` | Always shard `n`. |
 | `ThreadLocal` | A stable random shard per thread. |
 | `ThreadLocalWithInterval(d)` | A per-thread shard that rotates every interval `d` (default 5 min). **This is the default.** |
@@ -408,8 +408,8 @@ producer.send(orders, msg)
 ```
 
 That INSERT is the whole produce path. The node assigns the row its `id` locally, with no round-trip or consensus with the other
-nodes, yet the value is still globally unique across the cluster — so clustering adds nothing to the cost of an insert (see
-[Message IDs.md](Message%20IDs.md) for how a node mints a cluster-unique id on its own).
+nodes, yet the value is still unique within the queue across the cluster — so clustering adds nothing to the cost of an insert
+(see [Message IDs.md](Message%20IDs.md) for how a node mints a cluster-unique id on its own).
 
 If the shard's `producer_node` is **not a current member of the cluster** — for example the cached map still points at a node
 that has since been removed — the producer does **not** fail. Rather than drop the message, it stores it on another node instead,
@@ -461,7 +461,7 @@ single-node roles and applies the routing above:
 |---|---|---|
 | **Producer** | `ClusterProducer` | Routes each send to one node — the shard's `producer_node`. |
 | **Consumer** | `ClusterConsumer` | Each `receive()` reads one node (its owned shards); `delete()` is shard-routed with an all-node fallback. |
-| **Mutator** | `ClusterMutator` | By message id: shard-routed to the owning nodes (like `delete()`). By filter: fans out across all nodes, since a filter can match anywhere. |
+| **Mutator** | `ClusterMutator` | By message id: shard-routed to the owning nodes, without the all-node fallback of `delete()`. A message that is not on the node of its shard is not changed, and comes back as `NotFound`. A message whose shard is migrating is not changed either, and the `MutateResult` doesn't have it at all. By filter: fans out across all nodes, since a filter can match anywhere. |
 | **Inspector** | `ClusterInspector` | Fans out across **all** nodes and merges the per-node results — how depends on the method (see below). |
 
 **How the Inspector merges.** Every `Inspector` method queries all nodes and combines the answers; the combine rule fits the
@@ -668,9 +668,11 @@ Two consistency notions matter operationally, both surfaced by [`butcher`](Butch
 - **Orphan tables.** A companion table (`_dlq` or `_arc`) whose **main queue table is missing on the same node**. This usually
   means a queue was dropped or only partially created on that node. Orphans are detected per node.
 
-What happens at runtime if schemas *do* diverge: `move` refuses to copy a table whose shape differs between source and target
-(it would risk silent data loss), failing fast instead. Ordinary produce/consume against a node simply use whatever schema that
-node has — which is why a missing column on one node manifests as errors or missing data rather than a clean failure, and why the
+What happens at runtime if schemas *do* diverge: before it copies anything, `move` compares every table on the nodes that have
+it, but only the **number** of columns and the **number** of indexes. If they differ, it fails, because copying would risk silent
+data loss. It doesn't notice a column with another name or type, or a table that is missing on a node. The schema-consistency
+check does, so run it before a migration. Ordinary produce/consume against a node simply use whatever schema that node has —
+which is why a missing column on one node manifests as errors or missing data rather than a clean failure, and why the
 schema-consistency check is the right place to catch it early.
 
 ## Failure modes
@@ -685,7 +687,7 @@ schema-consistency check is the right place to catch it early.
 | **Copies of the shard map differ** | Normal for up to one refresh after a change by hand or by butcher. The clients use the newest rows of all copies and bring the copies up to date. With no application running, `butcher sync-shards` does the same. |
 | A **schema statement fails** on a node | The refresh goes on: the new map is in use. The failure goes to the `TopologyUpdateErrorHandler`, a warning in the log by default, also on the first refresh at startup. Every next refresh runs the schema again until it goes through. A direct `cluster.updateTopology()` returns them in its `ClusterSchemaResult` instead. |
 | **Stale cluster topology** (between refreshes) | A client may briefly route by an old map after an operator changes ownership. The protocol tolerates the common cases: produce falls back when the map names a node that no longer exists, `delete()` broadcasts to all nodes for any ids its shard-routing missed, and a migrating shard reads as empty rather than wrong. |
-| **Schema divergence** between nodes | Detected by the schema-consistency check; `move` fails fast rather than copying mismatched tables. Fix by re-running schema generation (or restoring the missing objects) on the lagging node. |
+| **Schema divergence** between nodes | Detected by the schema-consistency check. `move` refuses to copy a table only if the number of its columns or indexes differs. Fix by re-running schema generation (or restoring the missing objects) on the lagging node. |
 | Messages **on a wrong node**, not on the node of their shard | No consumer receives them, but they are not lost. Finalize ran before all the data was moved, or a client with an old map sent a message to the old node after the move. `butcher check-cluster --checks=misplaced-messages` finds them. To get them back, migrate their shard to any other node: `move` collects the messages of a shard from all nodes. |
 | Shard **left in migrating state** too long | Its messages on the source node are not consumed until finalize. Not data loss, but a growing backlog — finish the migration. |
 
@@ -739,9 +741,9 @@ minimum-movement redistribution, but applying it is a deliberate, operator-drive
 
 ### From a standalone database to a cluster
 
-A database that a standalone application has used holds messages already, spread over all 1024 shards: a standalone producer
-writes the `shard` column too. Their ids come from bucket `0`, see [Message IDs.md](Message%20IDs.md). Such a database can become
-the first node of a cluster, and new nodes join it the usual way. The order of the steps keeps every message readable:
+A database that a standalone application has used holds messages already, all of them in shard `0`: a standalone producer uses no
+other shard. Their ids come from bucket `0`, see [Message IDs.md](Message%20IDs.md). Such a database can become the first node of
+a cluster, and new nodes join it the usual way. The order of the steps keeps every message readable:
 
 1. **Find the database's id.** Run `select id from q__node` on it.
    - If the table is there, the database has an id already: an older kolbasa gave it a random one. Put that id on its
@@ -753,20 +755,23 @@ the first node of a cluster, and new nodes join it the usual way. The order of t
    lowest bucket its messages don't use, `1`: the ids of its messages stay as they are, and no other node gets bucket `0` while
    any of them is left.
 3. **Switch every application to `Cluster`**, with this one node. Do it before the first shard moves: a standalone producer
-   writes every shard to this database, and once a shard has moved, consumers read it on the other node only.
+   writes every message to shard `0` of this database, and once shard `0` has moved, consumers read it on the other node only.
 4. **Add the new databases.** Add their lines to the config and run `butcher init-cluster` again. They get their ids, the next
    free buckets and a copy of the shard map. Then add them to the node list of the applications.
 5. **Move shards to them** with `butcher rebalance-cluster`. A migration moves the messages of a shard together with the shard,
-   see [Shard migration](#shard-migration).
+   see [Shard migration](#shard-migration). Shard `0` moves in the first round, with all the messages that are left from the
+   standalone time, and nobody reads them until that round ends. If there are many of them, wait until they are processed, and
+   then start. The messages sent through `Cluster` are spread over all the shards already.
 
 What doesn't work:
 
-- **Setting the database up together with the new nodes in one go.** The shards are spread over all the nodes at once, and its
-  messages of the shards that go to other nodes are never read. butcher warns about this before it asks, see
-  [Butcher.md](Butcher.md#init-cluster).
+- **Setting the database up together with the new nodes in one go.** The shards are spread over all the nodes at once, and shard
+  `0` goes to the node with the smallest id. If that is another node, the messages of this database are never read. butcher warns
+  about this before it asks, see [Butcher.md](Butcher.md#init-cluster).
 - **Merging two standalone databases.** Both hold messages in bucket `0`, so their ids collide, see
   [Message IDs.md](Message%20IDs.md).
-- **Adding a database with messages to a running cluster.** Its shards belong to other nodes, so its messages are never read.
+- **Adding a database with messages to a running cluster.** Its messages are in shard `0`, and that shard belongs to another node
+  already, so they are never read.
 
 A standalone database without messages is the same as a new one: set it up together with the others.
 

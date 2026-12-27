@@ -216,8 +216,8 @@ All durations are Micrometer timers. In Prometheus they are histograms in second
 To use other buckets, set `serviceLevelObjectives` for the meters that start with `kolbasa.` in a Micrometer
 `MeterFilter`. In Spring Boot, the same is a property: `management.metrics.distribution.slo.kolbasa=10ms,100ms,1s`.
 
-The `_max` gauge is the longest call in a short sliding window, two minutes by default. So it goes down again when the
-calls get faster.
+The `_max` gauge is the longest call in a short sliding window, by default the last two to three minutes in Prometheus. So it
+goes down again when the calls get faster.
 
 A duration covers the whole call: turning messages into SQL parameters or rows into messages, and the work in the
 database. The sweep that `receive()` sometimes runs is not part of the receive duration. It has its own metrics.
