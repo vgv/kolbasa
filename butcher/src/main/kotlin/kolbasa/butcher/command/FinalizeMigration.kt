@@ -15,7 +15,8 @@ internal class FinalizeMigration : MutatingClusterCommand(name = "finalize-migra
 
     override fun execute(): Widget? {
         confirm("All migrating shards will switch to their new node. Consumers will read them only from there. " +
-            "Run this only when move-data has nothing left to copy.")
+            "Run this only when move-data has nothing left to copy. " +
+            "To see what is left, run 'check-cluster --checks=misplaced-messages'.")
 
         butcher().finalizeMigration(ConsoleProgressCallback(terminal))
         return null

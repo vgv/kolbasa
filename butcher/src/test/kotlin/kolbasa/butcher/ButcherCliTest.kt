@@ -12,6 +12,8 @@ import kolbasa.butcher.command.MoveData
 import kolbasa.butcher.command.PrepareMigration
 import kolbasa.butcher.command.RebalanceCluster
 import kolbasa.butcher.command.SyncShards
+import kolbasa.butcher.command.cliName
+import kolbasa.cluster.admin.ClusterCheck
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -156,6 +158,20 @@ class ButcherCliTest {
         assertEquals(1, result.statusCode, result.output)
         assertTrue(result.output.contains("no terminal"), result.output)
         assertTrue(result.output.contains("--yes"), result.output)
+    }
+
+    @Test
+    fun testFinalizeMigrationSaysHowToSeeWhatIsLeft() {
+        val result = cli().test(
+            "-c ${config().absolutePath} finalize-migration",
+            stdin = "n",
+            width = 500,
+            inputInteractive = true
+        )
+
+        assertEquals(1, result.statusCode, result.output)
+        val check = ClusterCheck.MISPLACED_MESSAGES.cliName()
+        assertTrue(result.output.contains("run 'check-cluster --checks=$check'. Continue?"), result.output)
     }
 
     @Test
