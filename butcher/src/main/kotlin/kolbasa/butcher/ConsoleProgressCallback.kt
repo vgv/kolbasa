@@ -1,6 +1,7 @@
 package kolbasa.butcher
 
 import com.github.ajalt.mordant.animation.textAnimation
+import com.github.ajalt.mordant.rendering.TextColors
 import com.github.ajalt.mordant.terminal.Terminal
 import kolbasa.cluster.admin.MoveBatchResult
 import kolbasa.cluster.admin.ProgressCallback
@@ -15,6 +16,9 @@ import java.util.*
  *
  * The operator chose the shards and wants to see them, so prepare and finalize print a line per shard.
  * A rebalance prints counts instead, see [RebalanceProgressCallback].
+ *
+ * Every message that got a new id or was dropped as a duplicate has a line of its own, however many there are: the old
+ * and the new id are not saved anywhere else.
  */
 internal class ConsoleProgressCallback(private val terminal: Terminal) : ProgressCallback {
 
@@ -23,6 +27,10 @@ internal class ConsoleProgressCallback(private val terminal: Terminal) : Progres
     } else {
         null
     }
+
+    // Counted for the table that is moving now
+    private var tableNewIds = 0L
+    private var tableDroppedDuplicates = 0L
 
     override fun prepareFinished(shards: List<ShardId>, targetNode: NodeId, shardsDiff: List<ShardDiff>) {
         terminal.println("Prepare")
@@ -48,6 +56,15 @@ internal class ConsoleProgressCallback(private val terminal: Terminal) : Progres
         } else {
             terminal.println("$tableName: moved $batchRows rows, table: $tableRows rows, total: $totalRows rows")
         }
+
+        batch.newIds.forEach { (oldId, newId) ->
+            printWarning("$tableName: message $oldId from ${from.id} got a new id on ${to.id}: $newId")
+        }
+        batch.droppedDuplicates.forEach { id ->
+            printWarning("$tableName: message $id from ${from.id} dropped as a duplicate of a message on ${to.id}")
+        }
+        tableNewIds += batch.newIds.size
+        tableDroppedDuplicates += batch.droppedDuplicates.size
     }
 
     override fun tableMoveFinished(
@@ -61,6 +78,15 @@ internal class ConsoleProgressCallback(private val terminal: Terminal) : Progres
         terminal.println(
             "Move table '$tableName' from ${from.id} to ${to.id} finished, migrated rows: ${count(tableRowsMoved)}"
         )
+
+        if (tableNewIds > 0 || tableDroppedDuplicates > 0) {
+            printWarning(
+                "$tableName: ${count(tableNewIds)} message(s) got a new id, " +
+                    "${count(tableDroppedDuplicates)} duplicate(s) dropped"
+            )
+        }
+        tableNewIds = 0
+        tableDroppedDuplicates = 0
     }
 
     override fun finalizeFinished(shardsDiff: List<ShardDiff>) {
@@ -69,6 +95,10 @@ internal class ConsoleProgressCallback(private val terminal: Terminal) : Progres
         shardsDiff.forEach { diff ->
             terminal.println("\t${diff.originalShard.shard}: ${describe(diff.originalShard)} => ${describe(diff.updatedShard)}")
         }
+    }
+
+    private fun printWarning(text: String) {
+        terminal.println(TextColors.yellow(text))
     }
 
     private fun describe(ownership: ShardOwnership): String = when (ownership) {
