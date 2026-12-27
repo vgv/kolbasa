@@ -474,7 +474,7 @@ internal object ClusterHelpers {
     private const val MAX_REPORTED_CAUSES = 3
 
     /**
-     * How many tables one statement of [anyRow] looks into
+     * How many tables one statement of [anyRow] and of the misplaced messages check looks into
      */
-    private const val TABLES_PER_STATEMENT = 500
+    const val TABLES_PER_STATEMENT = 500
 }

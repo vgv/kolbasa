@@ -1,6 +1,7 @@
 package kolbasa.cluster.admin
 
 import kolbasa.cluster.admin.check.MigrationState
+import kolbasa.cluster.admin.check.MisplacedMessages
 import kolbasa.cluster.admin.check.OrphanTables
 import kolbasa.cluster.admin.check.SchemaConsistency
 import kolbasa.cluster.admin.check.ShardBalance
@@ -99,6 +100,17 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
     fun checkShardMap(): ShardMapResult {
         ClusterHelpers.checkReachable(nodes)
         return ShardMapState.check(nodes)
+    }
+
+    /**
+     * Reports messages that are not on the node of their shard, so no consumer receives them
+     *
+     * It looks into every queue, dead letter queue and archive of every node. Changes nothing, and finds nothing in a
+     * cluster that has no shard map yet.
+     */
+    fun checkMisplacedMessages(): MisplacedMessagesResult {
+        ClusterHelpers.checkReachable(nodes)
+        return MisplacedMessages.check(nodes)
     }
 
     // -------------------------------------------------------------------------------------------

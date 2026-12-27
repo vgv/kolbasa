@@ -66,6 +66,7 @@ internal fun ClusterCheck.cliName(): String = when (this) {
     ClusterCheck.ORPHAN_TABLES -> "orphan-tables"
     ClusterCheck.MIGRATION_STATE -> "migration-state"
     ClusterCheck.SHARD_MAP -> "shard-map"
+    ClusterCheck.MISPLACED_MESSAGES -> "misplaced-messages"
 }
 
 /**
