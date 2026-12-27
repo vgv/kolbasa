@@ -1,5 +1,6 @@
 package kolbasa.cluster.admin
 
+import kolbasa.producer.Id
 import kolbasa.producer.ShardId
 import kolbasa.schema.IdSchema
 import kolbasa.schema.NodeId
@@ -135,6 +136,26 @@ sealed class ClusterOperationException(override val message: String) : RuntimeEx
         val lockedRows: Map<NodeId, List<String>>,
         val waited: Duration
     ) : ClusterOperationException(lockedRowsMessage(lockedRows, waited))
+
+    /**
+     * Some rows found no free id on the target node: messages that are already there have the next ids of the table
+     *
+     * Nothing is lost: the rows are still on the source node and the shards are still migrating.
+     *
+     * @property tableName the table of the rows
+     * @property sourceNode the node that holds the rows
+     * @property targetNode the node that has no free id for them
+     * @property ids the ids of the rows on [sourceNode]
+     */
+    class NoFreeIdException(
+        val tableName: String,
+        val sourceNode: NodeId,
+        val targetNode: NodeId,
+        val ids: List<Id>
+    ) : ClusterOperationException(
+        "${ids.size} row(s) of $tableName on ${sourceNode.id} found no free id on ${targetNode.id}: messages that " +
+            "are already there have the next ids of the table. The shards are still migrating and nothing is lost"
+    )
 
     class ShardsAlreadyInitializedException(
         val shards: List<ShardId>

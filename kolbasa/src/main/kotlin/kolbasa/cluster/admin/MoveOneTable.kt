@@ -28,7 +28,8 @@ internal class MoveOneTable(
     private val shards: Shards,
     private val table: Table,
     private val rowsPerBatch: Int,
-    private val totalRowsMoved: AtomicLong
+    private val totalRowsMoved: AtomicLong,
+    private val maxRounds: Int = MAX_ROUNDS
 ) {
 
     fun move(): Long {
@@ -40,7 +41,10 @@ internal class MoveOneTable(
         // the other. The skipped rows stay on the source, and MoveOneTargetNode comes back for them
         val selectQuery = "select $columnsString from $dbTableName where ${shards.asWhereClause} " +
             "limit $rowsPerBatch for update skip locked"
-        val insertQuery = "insert into $dbTableName ($columnsString) values ($insertQuestionMarks) on conflict do nothing"
+        // The insert uses "select", not "values", because insertRows() must know which rows were inserted. With
+        // reWriteBatchedInserts=true pgjdbc joins the "values" inserts of a batch into one statement, and the rows lose
+        // their own update counts. It never joins the "select" inserts
+        val insertQuery = "insert into $dbTableName ($columnsString) select $insertQuestionMarks on conflict do nothing"
 
         moveProgressCallback.tableMoveStarted(dbTableName, sourceNode, targetNode)
 
@@ -80,97 +84,140 @@ internal class MoveOneTable(
         dbTableName: String
     ): BatchOutcome {
         return sourceDataSource.useStatement { sourceStmt: Statement ->
-            val rows = readRows(sourceStmt, selectQuery, columns)
+            val rowsToMove = readRows(sourceStmt, selectQuery, columns)
 
-            var droppedDuplicates = emptyList<Id>()
-            if (rows.isNotEmpty()) {
+            var movedRows = BatchOutcome(
+                rowsHandled = 0,
+                rowsMoved = 0,
+                newIds = emptyMap(),
+                droppedDuplicates = emptyList()
+            )
+
+            if (rowsToMove.isNotEmpty()) {
                 // Move rows from the source table to the target table
-                droppedDuplicates = targetDataSource.inTransaction { targetConnection ->
-                    placeRows(targetConnection, insertQuery, columns, rows, dbTableName)
+                movedRows = targetDataSource.inTransaction { targetConnection ->
+                    moveRows(targetConnection, insertQuery, columns, rowsToMove, dbTableName)
                 }
 
                 // Delete the rows from the source table in the same transaction. Each of them is on the target now or
                 // is a duplicate of a message there
-                val ids = rows.joinToString(",") { row -> row.id.toString() }
+                val ids = rowsToMove.joinToString(",") { row -> row.id.toString() }
                 sourceStmt.executeUpdate("delete from $dbTableName where id in ($ids)")
             }
 
-            BatchOutcome(
-                rowsHandled = rows.size,
-                rowsMoved = rows.size - droppedDuplicates.size,
-                newIds = emptyMap(),
-                droppedDuplicates = droppedDuplicates
-            )
+            movedRows
         }
     }
 
     /**
-     * Inserts [rows] on the target and returns the ones dropped as duplicates
+     * Inserts [rows] into the target table and returns the result of the batch
      *
-     * The rows go in rounds, each with `on conflict do nothing`. After a round, the rows it did not see inserted are
-     * looked up on the target by their id:
-     * - a row of the same shard is the same row, left there by a move that was interrupted
-     * - nothing under the id, the first time: the row in the way may have just been deleted, so the next round tries
-     *   the same id again
-     * - nothing under the id, the second time: a unique index keeps the row out, so it is a duplicate of a message the
-     *   target already has. That message stays, and the row is dropped
-     * - a row of another shard is a different message under the same id, and it stops the move with
-     *   [IllegalStateException]
+     * Some rows may not be inserted because of a conflict on the target. [prepareNextRound] decides what to do with
+     * them, and we insert the rows it returns again. Each try is one round. If some rows are still not inserted after
+     * [maxRounds] rounds, we throw [ClusterOperationException.NoFreeIdException].
      */
-    private fun placeRows(
+    private fun moveRows(
         connection: Connection,
         insertQuery: String,
         columns: List<Column>,
         rows: List<SourceRow>,
         dbTableName: String
-    ): List<Id> {
-        val droppedDuplicates = mutableListOf<Id>()
-        // The ids of the rows that found nothing under their id once
-        val foundNothingOnce = HashSet<Long>()
-
+    ): BatchOutcome {
         connection.usePreparedStatement(insertQuery) { insertStmt ->
             var waiting = rows
+            var round = 0
             while (waiting.isNotEmpty()) {
-                val notInserted = insertRows(insertStmt, columns, waiting)
-                val targetShards = findTargetShards(connection, notInserted, dbTableName)
-
-                val nextRound = mutableListOf<SourceRow>()
-                for (row in notInserted) {
-                    val targetShard = targetShards[row.id]
-                    when {
-                        // The same row, left on the target by a move that was interrupted
-                        targetShard == row.shard -> {}
-
-                        // A different message under the same id: stop, nothing is lost
-                        targetShard != null -> throw IllegalStateException(
-                            "Row ${row.id} of shard ${row.shard} in $dbTableName can't be moved from " +
-                                "${sourceNode.id} to ${targetNode.id}: the target already has a different message " +
-                                "with this id"
-                        )
-
-                        // Nothing under the id the second time: a unique index keeps the row out, it is a duplicate
-                        row.id in foundNothingOnce -> {
-                            droppedDuplicates += Id(localId = row.id, shard = ShardId.of(row.shard))
-                        }
-
-                        // Nothing under the id the first time: the row in the way may have just been deleted, so try
-                        // again in the next round
-                        else -> {
-                            foundNothingOnce += row.id
-                            nextRound += row
-                        }
-                    }
+                if (round == maxRounds) {
+                    val ids = waiting.map { row -> row.messageId }
+                    throw ClusterOperationException.NoFreeIdException(dbTableName, sourceNode, targetNode, ids)
                 }
+                round++
 
-                waiting = nextRound
+                val notInserted = insertRows(insertStmt, columns, waiting)
+                waiting = prepareNextRound(connection, notInserted, dbTableName)
             }
         }
 
-        return droppedDuplicates
+        return batchOutcome(rows)
     }
 
     /**
-     * Inserts [rows] in one batch and returns the ones it did not see inserted
+     * Finds out why each of [notInserted] rows was not inserted, and returns the rows to insert again
+     *
+     * We read the target table by the id of each row:
+     * - The target has a row with this id and the same shard, and our row has its original id. It is the same row: an
+     *   earlier move stopped after the insert. Nothing to do
+     * - The target has another row with this id. It is a different message. Our row gets a new id and we insert it
+     *   again
+     * - The target has no row with this id. Maybe a consumer deleted the conflicting row a moment ago. We insert the
+     *   row again with the same id
+     * - The target has no row with this id for the second time. A unique index does not let the row in, so it is a
+     *   duplicate. We drop the row, and the message on the target stays
+     */
+    private fun prepareNextRound(
+        connection: Connection,
+        notInserted: List<SourceRow>,
+        dbTableName: String
+    ): List<SourceRow> {
+        val targetShards = findTargetShards(connection, notInserted, dbTableName)
+
+        val retrySameId = mutableListOf<SourceRow>()
+        val retryNewId = mutableListOf<SourceRow>()
+        for (row in notInserted) {
+            val targetShard = targetShards[row.targetId]
+            when {
+                // The same row is already on the target
+                row.targetId == row.id && targetShard == row.shard -> {}
+
+                // A different message has this id
+                targetShard != null -> retryNewId += row
+
+                // No row with this id for the second time
+                row.retried -> row.duplicate = true
+
+                // No row with this id for the first time
+                else -> {
+                    row.retried = true
+                    retrySameId += row
+                }
+            }
+        }
+
+        assignNewIds(connection, retryNewId, dbTableName)
+
+        return retrySameId + retryNewId
+    }
+
+    private fun assignNewIds(connection: Connection, rows: List<SourceRow>, dbTableName: String) {
+        val newIds = IdSchema.nextIds(connection, dbTableName, rows.size)
+        for ((index, row) in rows.withIndex()) {
+            row.targetId = newIds[index]
+            // Not tried with the new id yet
+            row.retried = false
+        }
+    }
+
+    private fun batchOutcome(rows: List<SourceRow>): BatchOutcome {
+        val newIds = LinkedHashMap<Id, Id>()
+        val droppedDuplicates = mutableListOf<Id>()
+        for (row in rows) {
+            if (row.duplicate) {
+                droppedDuplicates += row.messageId
+            } else if (row.targetId != row.id) {
+                newIds[row.messageId] = Id(localId = row.targetId, shard = row.messageId.shard)
+            }
+        }
+
+        return BatchOutcome(
+            rowsHandled = rows.size,
+            rowsMoved = rows.size - droppedDuplicates.size,
+            newIds = newIds,
+            droppedDuplicates = droppedDuplicates
+        )
+    }
+
+    /**
+     * Inserts [rows] in one batch and returns the ones that were not inserted
      */
     private fun insertRows(
         insertStmt: PreparedStatement,
@@ -183,13 +230,10 @@ internal class MoveOneTable(
         }
         val updateCounts: IntArray = insertStmt.executeBatch()
 
-        // 1: this batch inserted the row
-        // 0: a conflict kept the row out
-        // Statement.SUCCESS_NO_INFO: pgjdbc gives it with reWriteBatchedInserts, no info whether the row was inserted
-        // If the value is not 1, the row counts as not inserted, and placeRows() checks it on the target
+        // 1: the row was inserted, 0: a conflict kept it out
         val notInserted = mutableListOf<SourceRow>()
         for ((index, row) in rows.withIndex()) {
-            if (updateCounts.getOrNull(index) != 1) {
+            if (updateCounts[index] == 0) {
                 notInserted += row
             }
         }
@@ -208,7 +252,7 @@ internal class MoveOneTable(
             return result
         }
 
-        val ids = rows.joinToString(",") { row -> row.id.toString() }
+        val ids = rows.joinToString(separator = ",") { row -> row.targetId.toString() }
         val query = "select ${Const.ID_COLUMN_NAME}, ${Const.SHARD_COLUMN_NAME} from $dbTableName " +
             "where ${Const.ID_COLUMN_NAME} in ($ids)"
         connection.useStatement(query) { resultSet ->
@@ -257,7 +301,12 @@ internal class MoveOneTable(
 
     private fun writeRow(columns: List<Column>, row: SourceRow, targetStmt: PreparedStatement) {
         for ((position, column) in columns.withIndex()) {
-            writeValue(column.type, row.values[position], targetStmt, position + 1)
+            val value = if (column.name == Const.ID_COLUMN_NAME)
+                row.targetId
+            else
+                row.values[position]
+
+            writeValue(column.type, value, targetStmt, position + 1)
         }
     }
 
@@ -266,12 +315,25 @@ internal class MoveOneTable(
      *
      * [values] holds the value of every column, in the order of the columns of the table, `null` for SQL `NULL`.
      * [id] and [shard] repeat two of them: together they tell this row from a different message with the same id.
+     *
+     * [targetId] is the id we insert the row with. At first it is [id]. If a different message on the target has this
+     * id, the row gets a new one.
+     *
+     * [retried] is true if the insert with the current [targetId] failed once, but the target had no row with this id.
+     * We try the same id one more time. A new [targetId] resets it to false.
+     *
+     * [duplicate] is true if a unique index of the target does not let the row in. The row is dropped.
      */
     private class SourceRow(
         val id: Long,
         val shard: Int,
         val values: List<Any?>,
-    )
+    ) {
+        val messageId = Id(localId = id, shard = ShardId.of(shard))
+        var targetId = id
+        var retried = false
+        var duplicate = false
+    }
 
     /**
      * What one batch did, before the running totals are added to it
@@ -343,3 +405,5 @@ internal class MoveOneTable(
     }
 
 }
+
+private const val MAX_ROUNDS = 100

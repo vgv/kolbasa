@@ -15,10 +15,13 @@ import javax.sql.DataSource
  * Transfer data from source nodes to target nodes for all shards in migration state.
  * Can be re-run safely if interrupted: a row the target already has is the same row, and it is not copied twice. A row
  * that a unique meta field keeps out of the target is a duplicate: it is dropped and reported in
- * [MoveBatchResult.droppedDuplicates].
+ * [MoveBatchResult.droppedDuplicates]. A row whose id a different message of the target already has gets a new id
+ * there, reported in [MoveBatchResult.newIds]. Such a row is the one exception to the safe re-run: if the move stops
+ * between the commit on the target and the commit on the source, the next run copies it again, under another new id.
  *
  * Each target node gets its rows through [MoveOneTargetNode]. It stops with
- * [ClusterOperationException.LockedRowsException] if rows of the migrating shards stay locked for [lockedRowsTimeout].
+ * [ClusterOperationException.LockedRowsException] if rows of the migrating shards stay locked for [lockedRowsTimeout],
+ * and with [ClusterOperationException.NoFreeIdException] if rows find no free id on the target node.
  */
 internal fun move(
     dataSources: Map<NodeId, DataSource>,
