@@ -13,8 +13,9 @@ import javax.sql.DataSource
 
 /**
  * Transfer data from source nodes to target nodes for all shards in migration state.
- * Can be re-run safely if interrupted — INSERT uses ON CONFLICT DO NOTHING,
- * so duplicate rows are silently skipped on retry.
+ * Can be re-run safely if interrupted: a row the target already has is the same row, and it is not copied twice. A row
+ * that a unique meta field keeps out of the target is a duplicate: it is dropped and reported in
+ * [MoveBatchResult.droppedDuplicates].
  *
  * Each target node gets its rows through [MoveOneTargetNode]. It stops with
  * [ClusterOperationException.LockedRowsException] if rows of the migrating shards stay locked for [lockedRowsTimeout].

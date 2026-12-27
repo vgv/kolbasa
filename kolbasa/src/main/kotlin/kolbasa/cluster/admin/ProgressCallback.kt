@@ -105,8 +105,8 @@ data class MoveBatchResult(
     val newIds: Map<Id, Id>,
 
     /**
-     * The messages dropped as duplicates: the target node already has a live message with the same unique value in
-     * the same shard. That message stays
+     * The messages dropped as duplicates: the target node already has a live message with the same value of a unique
+     * meta field. That message stays, and the dropped one is gone from the source node
      */
     val droppedDuplicates: List<Id>,
 

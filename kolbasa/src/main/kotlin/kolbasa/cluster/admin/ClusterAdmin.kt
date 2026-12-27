@@ -409,7 +409,9 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
     /**
      * Copies the rows of every migrating shard to the node that is taking it over, the second migration step
      *
-     * Safe to re-run after an interruption: rows already copied are skipped rather than duplicated.
+     * Safe to re-run after an interruption: rows already copied are skipped rather than duplicated. A row that duplicates
+     * a live message of the target node by a unique meta field is dropped, and [progress] gets its id in
+     * [MoveBatchResult.droppedDuplicates].
      *
      * @throws ClusterOperationException.ShardsNotInitializedException if there is no shard map on any node, see
      * [initCluster]
