@@ -597,8 +597,8 @@ migrating state indefinitely — see the caution at the end of this section.)
 **Move** the shard's existing rows from node A to node B — it genuinely relocates them: each batch is copied to B and then
 **deleted from A**, so the rows end up on B alone, not duplicated. This is the long-running step. It is **safe to re-run**: rows
 are inserted with `ON CONFLICT DO NOTHING` and deleted from the source only after they are safely on the target, so an interrupted
-move can simply be run again — already-moved rows are skipped and nothing is lost. Run it as many times as needed until it reports
-nothing left to move.
+move can simply be run again — already-moved rows are skipped and nothing is lost. One run repeats its
+passes until no rows of the migrating shards are left on the source, so you don't have to repeat it yourself.
 
 Two kinds of messages don't move as they are. butcher prints every one of them:
 
@@ -638,9 +638,10 @@ naturally copies every shard currently in the migrating state, and `finalize` re
 > **Caution — finalize is global and does not verify the move.** Finalize promotes *every* shard that is currently in the
 > migrating state, and it does not check that `move` actually finished copying. If you finalize before the data has fully moved,
 > consumption resumes on the destination while un-moved rows are still on the source — and those rows are now owned by no one, so
-> they sit unconsumed until you migrate that shard *back*. The safe sequence is always: prepare → move (re-run until it reports
-> zero) → finalize. Treat finalize as the point of commitment. `butcher check-cluster --checks=misplaced-messages` shows what is
-> still on the source.
+> they sit unconsumed until you migrate that shard once more, to any other node. The safe sequence is always: prepare → move →
+> check → finalize. Treat finalize as the point of commitment. The check is `butcher check-cluster --checks=misplaced-messages`,
+> it shows what is still on the source. A client with an old map can send a message there even after the move: then run move
+> again.
 
 ## Schema consistency
 
