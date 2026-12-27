@@ -404,8 +404,8 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
     /**
      * Marks [shards] as migrating to [target], the first of the three migration steps
      *
-     * After this the shards are still consumed from where their data is, but new messages are produced to
-     * [target]. No data is moved yet – that is [moveData].
+     * After this new messages of the shards are produced to [target], and no node consumes the shards until
+     * [finalizeMigration]. No data is moved yet – that is [moveData].
      *
      * @throws ClusterOperationException.ShardsNotInitializedException if there is no shard map on any node, see
      * [initCluster]

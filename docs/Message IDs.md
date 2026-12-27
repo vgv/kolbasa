@@ -67,12 +67,18 @@ The application's `Cluster` gives no node a bucket and changes none: it refuses 
 cluster has been set up by butcher.
 
 **Two nodes with one bucket.** This doesn't happen on its own, only by hand: a copied database, for example. The cluster keeps
-working: a message is found by its id *and* its shard, so a delete or an update never hits a message of the other node. What
-breaks is `move-data` between those two nodes. Its `INSERT ... ON CONFLICT DO NOTHING` skips a message whose id the target
-already has, and then the message is deleted from the source. To fix it, give one of the nodes a bucket that no node uses and no
-message has an id from: change `identifiers_bucket` in its `q__node`, then run schema generation on it, which repoints the `id`
-identity at the new range with an `ALTER SEQUENCE` (`minvalue`/`maxvalue` and a `restart`). Its old messages keep their ids, so
-wait until they are processed before you move shards between the two nodes.
+working: a message is found by its id *and* its shard, so a delete or an update never hits a message of the other node. But
+`move-data` between those two nodes finds messages whose id the target already has:
+
+- **The other message has another shard.** The moved message gets a new id on the target, and butcher prints the old and the new
+  one, see [Butcher.md → move-data](Butcher.md#move-data).
+- **The other message has the same shard.** `move-data` can't tell it from a message that it has already copied, so the message is
+  deleted from the source and **lost**.
+
+To fix it, give one of the nodes a bucket that no node uses and no message has an id from: change `identifiers_bucket` in its
+`q__node`, then run schema generation on it, which repoints the `id` identity at the new range with an `ALTER SEQUENCE`
+(`minvalue`/`maxvalue` and a `restart`). Its old messages keep their ids, so wait until they are processed before you move shards
+between the two nodes.
 
 **Uniform with standalone mode.** This layout is identical in standalone and cluster deployments — a standalone database simply
 occupies **one bucket** (`0` by default, so all its ids share the same high bits). This is what lets a standalone queue become

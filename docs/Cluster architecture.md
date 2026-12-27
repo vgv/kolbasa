@@ -600,6 +600,14 @@ are inserted with `ON CONFLICT DO NOTHING` and deleted from the source only afte
 move can simply be run again — already-moved rows are skipped and nothing is lost. Run it as many times as needed until it reports
 nothing left to move.
 
+Two kinds of messages don't move as they are. butcher prints every one of them:
+
+- **A message with a new id.** If a different message on B already has its id, the moved message gets a new one. Normally this
+  doesn't happen: every node has its own range of ids. It happens when two nodes have one range, see
+  [Message IDs.md](Message%20IDs.md#how-buckets-are-assigned).
+- **A duplicate.** If B already has a live message with the same value of a unique meta field, that message stays and the one from
+  A is dropped.
+
 Move does not change `q__shard`. Producers are still writing to B; this step just drains A's existing backlog of the shard across
 to B.
 
@@ -631,7 +639,8 @@ naturally copies every shard currently in the migrating state, and `finalize` re
 > migrating state, and it does not check that `move` actually finished copying. If you finalize before the data has fully moved,
 > consumption resumes on the destination while un-moved rows are still on the source — and those rows are now owned by no one, so
 > they sit unconsumed until you migrate that shard *back*. The safe sequence is always: prepare → move (re-run until it reports
-> zero) → finalize. Treat finalize as the point of commitment.
+> zero) → finalize. Treat finalize as the point of commitment. `butcher check-cluster --checks=misplaced-messages` shows what is
+> still on the source.
 
 ## Schema consistency
 
@@ -677,6 +686,7 @@ schema-consistency check is the right place to catch it early.
 | A **schema statement fails** on a node | The refresh goes on: the new map is in use. The failure goes to the `TopologyUpdateErrorHandler`, a warning in the log by default, also on the first refresh at startup. Every next refresh runs the schema again until it goes through. A direct `cluster.updateTopology()` returns them in its `ClusterSchemaResult` instead. |
 | **Stale cluster topology** (between refreshes) | A client may briefly route by an old map after an operator changes ownership. The protocol tolerates the common cases: produce falls back when the map names a node that no longer exists, `delete()` broadcasts to all nodes for any ids its shard-routing missed, and a migrating shard reads as empty rather than wrong. |
 | **Schema divergence** between nodes | Detected by the schema-consistency check; `move` fails fast rather than copying mismatched tables. Fix by re-running schema generation (or restoring the missing objects) on the lagging node. |
+| Messages **on a wrong node**, not on the node of their shard | No consumer receives them, but they are not lost. Finalize ran before all the data was moved, or a client with an old map sent a message to the old node after the move. `butcher check-cluster --checks=misplaced-messages` finds them. To get them back, migrate their shard to any other node: `move` collects the messages of a shard from all nodes. |
 | Shard **left in migrating state** too long | Its messages on the source node are not consumed until finalize. Not data loss, but a growing backlog — finish the migration. |
 
 ## Expansion and shrinking

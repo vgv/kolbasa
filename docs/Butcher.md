@@ -297,11 +297,12 @@ The available checks:
 | `orphan-tables` | Companion `_dlq` / `_arc` tables whose main queue table is missing on the same node. |
 | `migration-state` | Which shards are currently mid-migration (between `prepare` and `finalize`), grouped by destination node. |
 | `shard-map` | How the copies of the shard map on the nodes differ from the newest rows: rows a copy lacks, older rows, rows with the same revision and other nodes, a node with no `q__shard` at all. Also shards that have no row on any node, rows of shard numbers outside `0..1023`, and shards given to a node that is not in the config. |
+| `misplaced-messages` | Messages that are not on the node of their shard, so no consumer receives them: how many, by node and table. Counting stops at 1,000 messages per table. Messages that `move-data` has not moved yet are listed separately. |
 
 Omitting `--checks` runs all of them, which is the default.
 
 The report ends with one line that sums it up: `All checks passed.` in green, or, in yellow, the checks that
-found something: `2 of 5 check(s) found something: shard-balance, shard-map.` The exit code says the same, so a
+found something: `2 of 6 check(s) found something: shard-balance, shard-map.` The exit code says the same, so a
 cron job or a CI step can act on it without reading the text:
 
 | Exit code | Meaning |
@@ -431,9 +432,32 @@ Two properties matter operationally:
 - **It is safe to re-run.** The insert is idempotent (already-copied rows are skipped), and the delete only
   removes rows it just successfully copied. If a `move-data` is interrupted — crash, network blip, `Ctrl-C` —
   just run it again. It picks up where it left off and is finished when it reports nothing left to move.
+  The one exception is a message that gets a new id (see below): interrupted at the wrong moment, it can end up
+  on the target twice, under two new ids.
 - **It validates schemas first.** Before moving anything, butcher checks that every table to be moved has the
   same shape across all nodes. On a mismatch it stops with `InconsistentSchemaException` rather than risk
   copying rows into a differently-shaped table.
+
+Almost every message moves as it is, with its id. Two kinds of messages don't, and butcher prints a yellow line
+for every one of them and a summary for the table:
+
+```
+q_orders: message 1052/17 from node-01 got a new id on node-02: 9007199254745216/17
+q_orders: message 1077/17 from node-01 dropped as a duplicate of a message on node-02
+Move table 'q_orders' from node-01 to node-02 finished, migrated rows: 84,213
+q_orders: 1 message(s) got a new id, 1 duplicate(s) dropped
+```
+
+- **A new id.** A different message on the target already has this id. It happens only if two nodes have one
+  bucket, see [Message IDs.md](Message%20IDs.md#how-buckets-are-assigned). The id is printed as `id/shard`.
+- **A duplicate.** The target already has a live message with the same value of a unique meta field. That message
+  stays, the one from the source is dropped.
+
+butcher doesn't save these ids anywhere. If your application stores message ids, keep the output:
+
+```sh
+butcher -c cluster.conf move-data --yes | tee move-data.log
+```
 
 `--include-tables` / `--exclude-tables` restrict which queue tables are moved (by table name). A cluster often
 accumulates tables that aren't part of live traffic — abandoned queues, scratch/experimental ones, or tables
@@ -467,7 +491,7 @@ Two things to internalize about finalize:
 - **It does not verify the move.** It does not check that `move-data` actually finished. If you finalize while
   rows are still on a source node, those rows become owned by no one and sit unconsumed until you migrate that
   shard back. So finalize is the **point of commitment** — run it only after `move-data` reports zero rows
-  remaining.
+  remaining. `check-cluster --checks=misplaced-messages` shows what is still on the source nodes.
 
 The safe sequence is always: **prepare → move (re-run until it reports zero) → finalize.**
 
@@ -707,6 +731,8 @@ Orphan tables: no orphan queue tables
 Migration state: no shards in migration
 ────────────────────────────────────────────────────────────────────────────────
 Shard map: all 2 copies are the same
+────────────────────────────────────────────────────────────────────────────────
+Misplaced messages: every message is on the node of its shard
 All checks passed.
 ```
 
@@ -886,6 +912,38 @@ Orphan tables: 1 orphan queue(s) across 1 node(s)
     q_orders_dlq  (main queue q_orders missing)
 ```
 
+**Messages on a wrong node** — here shard 3 is migrating from `node-01` and `move-data` has not run yet, and
+`node-02` has three messages of a shard that `node-03` owns:
+
+```
+Misplaced messages: some messages are not on the node of their shard
+Not moved yet, move-data takes them to the new node:
+┌─────────┬──────────┬──────────┐
+│ Node    │ Table    │ Messages │
+├─────────┼──────────┼──────────┤
+│ node-01 │ q_orders │   1,000+ │
+└─────────┴──────────┴──────────┘
+On a wrong node, no consumer receives them:
+┌─────────┬──────────┬──────────┐
+│ Node    │ Table    │ Messages │
+├─────────┼──────────┼──────────┤
+│ node-02 │ q_orders │        3 │
+└─────────┴──────────┴──────────┘
+```
+
+`1,000+` means a thousand or more: butcher stops counting there, so that a big queue doesn't make the check slow.
+
+The first table is normal during a migration: run `move-data`. The second one is not. Either the migration was
+finalized before all the data was moved, or an application with an old shard map sent a message to the old node
+after the move. Nothing is lost, but nobody reads these messages. To get them back, migrate their shard to any
+other node: `move-data` collects the messages of a shard from all nodes, not only from its owner. This query on
+`node-02` shows the shards of the messages it has, and `select shard, producer_node from q__shard` shows the
+node of every shard:
+
+```sql
+select shard, count(*) from q_orders group by shard order by shard;
+```
+
 ### Cluster expansion — add a node
 
 Goal: add a third node, `node-03`, to a two-node cluster and move a third of the shards onto it.
@@ -927,8 +985,8 @@ Goal: add a third node, `node-03`, to a two-node cluster and move a third of the
 
    Round 1: 5 to node-03 (341 shard(s) left to move)
    Prepared 5 shard(s) for node-03
-   Move table 'q_orders' from DataSource(node-01 (db01.internal:5432/orders)) to DataSource(node-03 (db03.internal:5432/orders)) finished, migrated rows: 12043
-   Move table 'q_orders' from DataSource(node-02 (db02.internal:5432/orders)) to DataSource(node-03 (db03.internal:5432/orders)) finished, migrated rows: 11890
+   Move table 'q_orders' from node-01 to node-03 finished, migrated rows: 12,043
+   Move table 'q_orders' from node-02 to node-03 finished, migrated rows: 11,890
    Finalized 5 shard(s)
 
    Round 2: 5 to node-03 (336 shard(s) left to move)
@@ -976,8 +1034,8 @@ also how to do an expansion where you pick the shards yourself:
    ```
 
    ```
-   Move table 'q_orders' from DataSource(node-01 (db01.internal:5432/orders)) to DataSource(node-03 (db03.internal:5432/orders)) finished, migrated rows: 84213
-   Move table 'q_orders' from DataSource(node-02 (db02.internal:5432/orders)) to DataSource(node-03 (db03.internal:5432/orders)) finished, migrated rows: 81902
+   Move table 'q_orders' from node-01 to node-03 finished, migrated rows: 84,213
+   Move table 'q_orders' from node-02 to node-03 finished, migrated rows: 81,902
    Completed successfully.
    ```
 
@@ -1105,7 +1163,7 @@ whether butcher also prints the command's usage:
 | bad input | usage, then `Error: …` | Malformed command line or config file: a missing required option (`--target` / `--shards` / `--nodes`), an unknown option, a shard number outside `0..1023`, a `--shards-per-round` outside `1..1024`, no config file given (no `-c`), `-c` after the command instead of before it, a file that does not exist, a node missing `host`/`dbname`, a bad port, an invalid node id (other characters than `[a-zA-Z0-9_.-]`, or longer than 100), or a duplicate node id in one file. The message names the specific problem; fix it and re-run. |
 | runtime | `Error: …` alone | Something went wrong reaching or operating the cluster. The three you'll actually hit: **a node is unreachable** (the message lists which nodes and the connection error), **a node has no id yet** (run `init-cluster`, see [Node ids](#node-ids)), or **node ids don't match** (see [below](#node-ids-dont-match)). A rarer one is `Can't read or update q__shard on node …`, with the database error under it: a query on the shard table of that node fails. Fix the node and run the command again. After a failed `prepare-migration` or `finalize-migration` the message also says whether the other nodes have the change. If they have, it is in effect, and running the command again doesn't bring it to the failed node: once that node is back, run `sync-shards`, or wait for an application to do it. |
 
-Seven migration-specific refusals are worth knowing by name, because the message states the rule rather than
+Some migration-specific refusals are worth knowing by name, because the message states the rule rather than
 the fix:
 
 | Refusal | Cause | Fix |
@@ -1113,6 +1171,8 @@ the fix:
 | shard already belongs to the target | `prepare-migration --target=X` for a shard node X already owns. | Pick a different target, or drop that shard from `--shards`. |
 | target is not a node of this cluster | `--target` isn't the id of any node in the cluster. | Re-run `check-cluster --checks=shard-balance` and copy the exact node id from the `--target=…` line it prints. |
 | table schemas differ between nodes | `move-data` found a table whose shape differs between nodes. | Resolve the drift first — run `check-cluster --checks=schema-consistency` to see exactly what differs, then re-run schema generation (start a `Cluster` against the lagging node) or restore the missing objects. Then re-run `move-data`. |
+| rows are locked by another transaction | `move-data` could not take some rows for a minute: another transaction on the source node holds them. It can be another `move-data`, or an application that receives messages and does its own long work in the same transaction. The message names the nodes and the tables. | Nothing is lost, and the shards are still migrating. Wait for that transaction or end it, then run `move-data` again. |
+| no free id on the target node | `move-data` has to give new ids to some messages (see [`move-data`](#move-data)), but messages that are already on the target have the next ids of the table. | Nothing is lost, and the shards are still migrating. Usually it means that two nodes have one bucket: fix that first, see [Message IDs.md](Message%20IDs.md#how-buckets-are-assigned), then run `move-data` again. |
 | shards are already migrating | `rebalance-cluster` or `drain-nodes` on a cluster where something is mid-migration: an interrupted run of either, or a hand-driven migration in progress. The message counts the shards and names the nodes they are going to. | Finish that migration: `move-data` until it reports zero, then `finalize-migration`. Then run the command again; it picks up from the distribution it finds. `check-cluster --checks=migration-state` is the same information in advance. |
 | no shard map on any node | `check-cluster`, or a command that moves shards, on a cluster nobody has set up: a new cluster, or a config that points at the wrong databases. | Run `init-cluster`. If applications already work with this cluster, check first that the config points at the right databases. |
 | the shard map is not complete | A command that moves shards, on a cluster where a node has no `q__shard` or some shard has no row on any node: a new node set up with `init-nodes` alone, or rows or a table deleted by hand. The message names the nodes and counts the shards. | If some shard has no row on any node, run `init-shards`: applications refuse such a map too. If only a node lacks its `q__shard`, run `sync-shards`, or start an application: it creates the missing table. Then run the command again. `check-cluster --checks=shard-map` shows the same in advance. |
@@ -1223,9 +1283,10 @@ node the id you listed it under, and the two plans tell first which nodes get on
 messages.
 
 The check results are plain data — `result.findings`, `balance.proposedMoves`, `balance.netChangeByNode`,
-`migrationState.isClean`, `schemaConsistency.divergencesByTable`, `shardMap.isComplete` — so a program
-decides on the numbers rather than on parsed text. Progress during a long `moveData` is reported through
-`ProgressCallback`; pass `ProgressCallback.Ignore` when nobody is watching. A `rebalanceCluster` or a `drainNodes`
+`migrationState.isClean`, `schemaConsistency.divergencesByTable`, `shardMap.isComplete`,
+`misplacedMessages.onWrongNode` — so a program decides on the numbers rather than on parsed text. Progress during a
+long `moveData` is reported through `ProgressCallback`; pass `ProgressCallback.Ignore` when nobody is watching. The
+new ids and the dropped duplicates are in the `MoveBatchResult` of `tableMoveProgress`. A `rebalanceCluster` or a `drainNodes`
 reports every round through the same callback (`rebalanceRoundStarted`, `rebalanceFinished`), and the three
 steps of each round report themselves as usual.
 
@@ -1244,7 +1305,8 @@ steps of each round report themselves as usual.
 - **All nodes must be reachable.** `check-cluster` refuses to run if any node is down, and `move-data` cannot
   drain a source it can't connect to. Bring offline nodes back before operating.
 - **`finalize-migration` is global and unchecked.** It promotes every in-flight shard and does not verify the
-  move completed. Always finalize last, only after `move-data` reports zero — see
+  move completed. Always finalize last, only after `move-data` reports zero and
+  `check-cluster --checks=misplaced-messages` finds nothing to move — see
   [Cluster architecture.md](Cluster%20architecture.md#shard-migration) for the full reasoning.
 
 ---
