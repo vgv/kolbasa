@@ -6,9 +6,11 @@ import kolbasa.schema.*
 import kolbasa.utils.JdbcHelpers.usePreparedStatement
 import kolbasa.utils.JdbcHelpers.useStatement
 import org.postgresql.util.PGobject
+import java.math.BigDecimal
 import java.sql.PreparedStatement
 import java.sql.ResultSet
 import java.sql.Statement
+import java.sql.Timestamp
 import java.sql.Types
 import java.time.OffsetDateTime
 import java.util.concurrent.atomic.AtomicLong
@@ -76,20 +78,22 @@ internal class MoveOneTable(
     ): BatchOutcome {
         val movedIds = ArrayList<Long>(rowsPerBatch)
 
-        // Move rows from the source table to the target table
         sourceDataSource.useStatement { sourceStmt: Statement ->
-            targetDataSource.usePreparedStatement(insertQuery) { targetStmt ->
-                val resultSet = sourceStmt.executeQuery(selectQuery)
-                while (resultSet.next()) {
-                    movedIds += moveOneRow(columns, resultSet, targetStmt)
-                    targetStmt.addBatch()
+            val rows = readRows(sourceStmt, selectQuery, columns)
+
+            if (rows.isNotEmpty()) {
+                // Move rows from the source table to the target table
+                targetDataSource.usePreparedStatement(insertQuery) { targetStmt ->
+                    for (row in rows) {
+                        writeRow(columns, row, targetStmt)
+                        targetStmt.addBatch()
+                        movedIds += row.id
+                    }
+
+                    targetStmt.executeBatch()
                 }
 
-                targetStmt.executeBatch()
-            }
-
-            // Delete moved rows from the source table in the same transaction
-            if (movedIds.isNotEmpty()) {
+                // Delete moved rows from the source table in the same transaction
                 val deleteQuery = "delete from $dbTableName where id in (${movedIds.joinToString(",")})"
                 sourceStmt.executeUpdate(deleteQuery)
             }
@@ -103,25 +107,51 @@ internal class MoveOneTable(
         )
     }
 
-    private fun moveOneRow(columns: List<Column>, resultSet: ResultSet, targetStmt: PreparedStatement): Long {
-        var index = 1
-        var rowId: Long = -1
+    private fun readRows(sourceStmt: Statement, selectQuery: String, columns: List<Column>): List<SourceRow> {
+        val rows = ArrayList<SourceRow>(rowsPerBatch)
 
-        columns.forEach { column ->
-            moveOneValue(column.type, resultSet, index, targetStmt)
-            if (column.name == Const.ID_COLUMN_NAME) {
-                rowId = resultSet.getLong(index)
-            }
-
-            index++
+        val resultSet = sourceStmt.executeQuery(selectQuery)
+        while (resultSet.next()) {
+            rows += readRow(columns, resultSet)
         }
 
-        check(rowId != -1L) {
+        return rows
+    }
+
+    private fun readRow(columns: List<Column>, resultSet: ResultSet): SourceRow {
+        val values = ArrayList<Any?>(columns.size)
+        var id: Long? = null
+
+        for ((position, column) in columns.withIndex()) {
+            val value = readValue(column.type, resultSet, position + 1)
+            values += value
+            if (column.name == Const.ID_COLUMN_NAME) {
+                id = value as Long?
+            }
+        }
+
+        val rowId = checkNotNull(id) {
             "Row ID is not found"
         }
 
-        return rowId
+        return SourceRow(rowId, values)
     }
+
+    private fun writeRow(columns: List<Column>, row: SourceRow, targetStmt: PreparedStatement) {
+        for ((position, column) in columns.withIndex()) {
+            writeValue(column.type, row.values[position], targetStmt, position + 1)
+        }
+    }
+
+    /**
+     * One row of the batch, as it was read from the source
+     *
+     * [values] holds the value of every column, in the order of the columns of the table, `null` for SQL `NULL`.
+     */
+    private class SourceRow(
+        val id: Long,
+        val values: List<Any?>,
+    )
 
     /**
      * What one batch did, before the running totals are added to it
@@ -133,132 +163,51 @@ internal class MoveOneTable(
         val droppedDuplicates: List<Id>
     )
 
-    private fun moveOneValue(
-        columnType: ColumnType,
-        resultSet: ResultSet,
-        resultSetIndex: Int,
-        targetStmt: PreparedStatement
-    ) {
+    private fun readValue(columnType: ColumnType, resultSet: ResultSet, index: Int): Any? {
+        val value: Any? = when (columnType) {
+            ColumnType.SMALLINT -> resultSet.getShort(index)
+            ColumnType.INT -> resultSet.getInt(index)
+            ColumnType.BIGINT -> resultSet.getLong(index)
+            ColumnType.REAL -> resultSet.getFloat(index)
+            ColumnType.DOUBLE -> resultSet.getDouble(index)
+            ColumnType.NUMERIC -> resultSet.getBigDecimal(index)
+            ColumnType.BOOLEAN -> resultSet.getBoolean(index)
+            ColumnType.TIMESTAMP -> resultSet.getTimestamp(index)
+            // OffsetDateTime is the JSR-310 bridge for timestamptz — timezone-safe across sessions.
+            ColumnType.TIMESTAMPTZ -> resultSet.getObject(index, OffsetDateTime::class.java)
+            ColumnType.VARCHAR -> resultSet.getString(index)
+            ColumnType.VARCHAR_ARRAY -> resultSet.getArray(index)
+            ColumnType.BYTEARRAY -> resultSet.getBytes(index)
+            ColumnType.JSONB -> resultSet.getString(index)
+        }
+
+        return if (resultSet.wasNull()) null else value
+    }
+
+    private fun writeValue(columnType: ColumnType, value: Any?, targetStmt: PreparedStatement, index: Int) {
+        if (value == null) {
+            targetStmt.setNull(index, columnType.sqlType)
+            return
+        }
+
         when (columnType) {
-            ColumnType.SMALLINT -> {
-                val value = resultSet.getShort(resultSetIndex)
-                if (resultSet.wasNull()) {
-                    targetStmt.setNull(resultSetIndex, columnType.sqlType)
-                } else {
-                    targetStmt.setShort(resultSetIndex, value)
-                }
-            }
-
-            ColumnType.INT -> {
-                val value = resultSet.getInt(resultSetIndex)
-                if (resultSet.wasNull()) {
-                    targetStmt.setNull(resultSetIndex, columnType.sqlType)
-                } else {
-                    targetStmt.setInt(resultSetIndex, value)
-                }
-            }
-
-            ColumnType.BIGINT -> {
-                val value = resultSet.getLong(resultSetIndex)
-                if (resultSet.wasNull()) {
-                    targetStmt.setNull(resultSetIndex, columnType.sqlType)
-                } else {
-                    targetStmt.setLong(resultSetIndex, value)
-                }
-            }
-
-            ColumnType.REAL -> {
-                val value = resultSet.getFloat(resultSetIndex)
-                if (resultSet.wasNull()) {
-                    targetStmt.setNull(resultSetIndex, columnType.sqlType)
-                } else {
-                    targetStmt.setFloat(resultSetIndex, value)
-                }
-            }
-
-            ColumnType.DOUBLE -> {
-                val value = resultSet.getDouble(resultSetIndex)
-                if (resultSet.wasNull()) {
-                    targetStmt.setNull(resultSetIndex, columnType.sqlType)
-                } else {
-                    targetStmt.setDouble(resultSetIndex, value)
-                }
-            }
-
-            ColumnType.NUMERIC -> {
-                val value = resultSet.getBigDecimal(resultSetIndex)
-                if (resultSet.wasNull()) {
-                    targetStmt.setNull(resultSetIndex, columnType.sqlType)
-                } else {
-                    targetStmt.setBigDecimal(resultSetIndex, value)
-                }
-            }
-
-            ColumnType.BOOLEAN -> {
-                val value = resultSet.getBoolean(resultSetIndex)
-                if (resultSet.wasNull()) {
-                    targetStmt.setNull(resultSetIndex, columnType.sqlType)
-                } else {
-                    targetStmt.setBoolean(resultSetIndex, value)
-                }
-            }
-
-            ColumnType.TIMESTAMP -> {
-                val value = resultSet.getTimestamp(resultSetIndex)
-                if (resultSet.wasNull()) {
-                    targetStmt.setNull(resultSetIndex, columnType.sqlType)
-                } else {
-                    targetStmt.setTimestamp(resultSetIndex, value)
-                }
-            }
-
-            ColumnType.TIMESTAMPTZ -> {
-                // OffsetDateTime is the JSR-310 bridge for timestamptz — timezone-safe across sessions.
-                val value = resultSet.getObject(resultSetIndex, OffsetDateTime::class.java)
-                if (resultSet.wasNull()) {
-                    targetStmt.setNull(resultSetIndex, columnType.sqlType)
-                } else {
-                    targetStmt.setObject(resultSetIndex, value, Types.TIMESTAMP_WITH_TIMEZONE)
-                }
-            }
-
-            ColumnType.VARCHAR -> {
-                val value = resultSet.getString(resultSetIndex)
-                if (resultSet.wasNull()) {
-                    targetStmt.setNull(resultSetIndex, columnType.sqlType)
-                } else {
-                    targetStmt.setString(resultSetIndex, value)
-                }
-            }
-
-            ColumnType.VARCHAR_ARRAY -> {
-                val value = resultSet.getArray(resultSetIndex)
-                if (resultSet.wasNull()) {
-                    targetStmt.setNull(resultSetIndex, columnType.sqlType)
-                } else {
-                    targetStmt.setArray(resultSetIndex, value)
-                }
-            }
-
-            ColumnType.BYTEARRAY -> {
-                val value = resultSet.getBytes(resultSetIndex)
-                if (resultSet.wasNull()) {
-                    targetStmt.setNull(resultSetIndex, columnType.sqlType)
-                } else {
-                    targetStmt.setBytes(resultSetIndex, value)
-                }
-            }
-
+            ColumnType.SMALLINT -> targetStmt.setShort(index, value as Short)
+            ColumnType.INT -> targetStmt.setInt(index, value as Int)
+            ColumnType.BIGINT -> targetStmt.setLong(index, value as Long)
+            ColumnType.REAL -> targetStmt.setFloat(index, value as Float)
+            ColumnType.DOUBLE -> targetStmt.setDouble(index, value as Double)
+            ColumnType.NUMERIC -> targetStmt.setBigDecimal(index, value as BigDecimal)
+            ColumnType.BOOLEAN -> targetStmt.setBoolean(index, value as Boolean)
+            ColumnType.TIMESTAMP -> targetStmt.setTimestamp(index, value as Timestamp)
+            ColumnType.TIMESTAMPTZ -> targetStmt.setObject(index, value, Types.TIMESTAMP_WITH_TIMEZONE)
+            ColumnType.VARCHAR -> targetStmt.setString(index, value as String)
+            ColumnType.VARCHAR_ARRAY -> targetStmt.setArray(index, value as java.sql.Array)
+            ColumnType.BYTEARRAY -> targetStmt.setBytes(index, value as ByteArray)
             ColumnType.JSONB -> {
-                val value = resultSet.getString(resultSetIndex)
-                if (resultSet.wasNull()) {
-                    targetStmt.setNull(resultSetIndex, columnType.sqlType)
-                } else {
-                    val jsonObject = PGobject()
-                    jsonObject.type = "jsonb"
-                    jsonObject.value = value
-                    targetStmt.setObject(resultSetIndex, jsonObject)
-                }
+                val jsonObject = PGobject()
+                jsonObject.type = "jsonb"
+                jsonObject.value = value as String
+                targetStmt.setObject(index, jsonObject)
             }
         }
     }
