@@ -31,9 +31,10 @@ throughput beyond what one database can handle, by **partitioning messages acros
 The design goal is that clustering is *layered cleanly on top of* the single-node model, not woven into it:
 
 - Each node is an ordinary kolbasa database — the same tables, the same schema, the same behavior described in
-  [Architecture.md](Architecture.md). A node has no idea it is part of a cluster.
+  [Architecture.md](Architecture.md). All it has on top is its own id and a copy of the shard map. It keeps them for the clients
+  and does no routing itself.
 - The cluster layer is a small amount of routing logic — pick a node to write to, read from the nodes that own data — plus one
-  shared table recording which node currently owns which partition.
+  small table, the shard map. It records which node currently owns which partition, and every node keeps a copy of it.
 - A standalone database is just a cluster of size one. The message-`id` layout (see [Message IDs.md](Message%20IDs.md)), the
   `shard` column, all of it is present from day one, so **a standalone queue can grow into a cluster without rewriting any rows or
   reshaping any table**. (The only schema change is an instant `ALTER SEQUENCE` that narrows the `id` identity to the node's own
@@ -45,10 +46,11 @@ The design goal is that clustering is *layered cleanly on top of* the single-nod
    ───────────                ─────────────────
 
    ┌───────────────┐          ┌────────────────────┐   ┌────────────────────┐   ┌────────────────────┐
-   │  PostgreSQL   │          │       node A       │   │       node B       │   │       node C       │
+   │  PostgreSQL   │          │      node-01       │   │      node-02       │   │      node-03       │
    │               │          │      q_orders      │   │      q_orders      │   │      q_orders      │
    │   q_orders    │          │                    │   │                    │   │                    │
-   │  (all rows)   │          │   shards 0..340    │   │  shards 341..681   │   │  shards 682..1023  │
+   │  (all rows)   │          │     342 shards     │   │     341 shards     │   │     341 shards     │
+   │               │          │  0, 3, 6, 9, ...   │   │  1, 4, 7, 10, ...  │   │  2, 5, 8, 11, ...  │
    └───────────────┘          └────────────────────┘   └────────────────────┘   └────────────────────┘
                                          └───────────────────────┼───────────────────────┘
                                                   one logical "orders" queue
@@ -96,7 +98,7 @@ itself:
             ┌──────────┴──────────┬──────────┴──────────┐
             │                     │                     │
    ┌────────┴────────┐   ┌────────┴────────┐   ┌────────┴────────┐
-   │     node A      │   │     node B      │   │     node C      │
+   │     node-01     │   │     node-02     │   │     node-03     │
    │   PostgreSQL    │   │   PostgreSQL    │   │   PostgreSQL    │
    └─────────────────┘   └─────────────────┘   └─────────────────┘
 ```
@@ -222,7 +224,7 @@ message carries a `shard` value in its `shard` column. Shards are the unit of di
 
 A few properties:
 
-- **Shards have no physical existence.** There is no "shard table." "The data of shard N" simply means "rows whose `shard`
+- **Shards have no physical existence.** There is no table per shard. "The data of shard N" simply means "rows whose `shard`
   column equals N," spread across whatever queue tables exist. A shard is a label, not a container.
 - **There are always exactly 1024 shards**, fixed. You do not create or destroy them; you only change *which node owns* each one.
   Growing the cluster moves shards between nodes; it never changes their number.
@@ -315,20 +317,20 @@ row for it, gets the same initial revision.
 ```
  shard | producer_node | consumer_node | next_consumer_node | revision
 -------+---------------+---------------+--------------------+-------------------------------
-     0 | node A        | node A        | (null)             | 1970-01-01 00:00:00+00
-     1 | node C        | node C        | (null)             | 2026-11-21 14:05:12.483021+00
-     2 | node A        | node A        | (null)             | 1970-01-01 00:00:00+00
+     0 | node-01       | node-01       | (null)             | 1970-01-01 00:00:00+00
+     1 | node-03       | node-03       | (null)             | 2026-11-21 14:05:12.483021+00
+     2 | node-03       | node-03       | (null)             | 1970-01-01 00:00:00+00
    ... | ...           | ...           | ...                | ...
-  1023 | node B        | node B        | (null)             | 1970-01-01 00:00:00+00
+  1023 | node-01       | node-01       | (null)             | 1970-01-01 00:00:00+00
 ```
 
-Shard 1 was moved to node C after butcher created the map, so its revision is the time of that move. The other rows still have
-the initial revision.
+Shard 1 was on `node-02` when butcher created the map, and was moved to `node-03` later, so its revision is the time of that
+move. The other rows still have the initial revision.
 
-(The `*_node` values shown are friendly labels; the real column holds each node's **node id**, kept in its `q__node` table. A
-node that butcher sets up gets the id from its config line (see [Butcher.md → Node ids](Butcher.md#node-ids)); a node of an
-older cluster, or a database used standalone by an older kolbasa, has a random 16-character id. A row mid-migration looks
-different: `consumer_node` is null and `next_consumer_node` names the destination — see [Shard migration](#shard-migration).)
+The `*_node` columns hold **node ids**. Every node keeps its own id in its `q__node` table. A node that butcher sets up gets the
+id from its config line (see [Butcher.md → Node ids](Butcher.md#node-ids)); a node of an older cluster, or a database used
+standalone by an older kolbasa, has a random 16-character id. A row mid-migration looks different: `consumer_node` is null and
+`next_consumer_node` names the destination — see [Shard migration](#shard-migration).
 
 Every client process holds a **`Cluster`** object (`kolbasa.cluster.Cluster`) — it keeps a `DataSource` for every node and a
 cached snapshot of this table, which all the routing below consults. A few things are worth knowing about how that snapshot is
@@ -351,18 +353,20 @@ managed:
 - **Clients discover the topology by polling.** That cached snapshot is refreshed on a timer — every
   `ClusterTopologyUpdaterOptions.interval` (default **1 minute**). There is no push or live subscription. The practical
   consequence: after an operator changes ownership (a migration step), it takes up to one refresh interval for every client to
-  notice. This lag is *designed for* — the migration protocol stays correct across it (see [Shard migration](#shard-migration)).
-- **Startup also checks identity and updates the schema.** Bringing up a `Cluster` reads the id of every node and refuses a
-  node without one, see [Butcher.md → Node ids](Butcher.md#node-ids). Then it runs [schema generation](#schema-consistency) on
-  every node, so all nodes share one schema before traffic flows.
+  notice. During a migration nothing is lost because of this lag, but it is the reason for the check before the last step, see
+  [Shard migration](#shard-migration).
+- **A refresh also checks identity and updates the schema.** Every refresh reads the id of every node and refuses a node without
+  one, see [Butcher.md → Node ids](Butcher.md#node-ids). The first refresh, at startup, also runs
+  [schema generation](#schema-consistency) on every node, so all nodes share one schema before traffic flows. Later refreshes
+  run it again only when the list of nodes or queues has changed, or when a statement failed the last time.
 
 **Editing the map by hand.** The usual way to change the map is [butcher](Butcher.md), the cluster operator CLI, or the same
 operations from code through `kolbasa.cluster.admin.ClusterAdmin` (see
 [Butcher.md → The same thing from code](Butcher.md#the-same-thing-from-code)). In an emergency the map can also be edited by
-hand, on any node. Run an `update` on its `q__shard`, for example to give shard 17 to node B:
+hand, on any node. Run an `update` on its `q__shard`, for example to give shard 17 to `node-02`:
 
 ```sql
-update q__shard set producer_node = 'B', consumer_node = 'B', next_consumer_node = null where shard = 17;
+update q__shard set producer_node = 'node-02', consumer_node = 'node-02', next_consumer_node = null where shard = 17;
 ```
 
 The trigger gives the row a new revision, so the clients take it on their next refresh and copy it to the other nodes. There is
@@ -415,7 +419,8 @@ If the shard's `producer_node` is **not a current member of the cluster** — fo
 that has since been removed — the producer does **not** fail. Rather than drop the message, it stores it on another node instead,
 preferring one that currently has an active producer (and falling back to any node if somehow none do). The reasoning is "better
 to store the message on the wrong node than to lose it". The cost is that no consumer receives it there: a consumer reads only
-the shards its node owns, and kolbasa has no procedure yet to move such a message to the node that owns its shard.
+the shards its node owns. `butcher check-cluster --checks=misplaced-messages` finds such messages. To get them back, migrate
+their shard to a node of the cluster: [move](#step-2--move) collects the messages of a shard from all nodes.
 
 (This fallback is about the target node being *absent from the cluster topology*, not about a live connection failing. If the target
 node is a known cluster member but its database is momentarily unreachable, the `send` surfaces that error normally — it is not
@@ -498,21 +503,21 @@ Migration is the heart of cluster operations and the reason the `q__shard` colum
 is built on the two legal shard states from the `check` constraint [above](#cluster-topology):
 
 ```
-STABLE                                   MIGRATING (A → B)
-──────                                   ─────────────────
-producer_node      = A                   producer_node      = B   (already the destination!)
-consumer_node      = A                   consumer_node      = null
-next_consumer_node = null                next_consumer_node = B
+STABLE                                   MIGRATING (node-01 → node-02)
+──────                                   ─────────────────────────────
+producer_node      = node-01             producer_node      = node-02   (already the destination!)
+consumer_node      = node-01             consumer_node      = null
+next_consumer_node = null                next_consumer_node = node-02
 ```
 
-Read that carefully, because the migrating state is not the obvious one: **the moment migration begins, new messages already go
-to the destination node B, while the shard temporarily has no consumer at all.** Migration is a three-step operator workflow
+Read that carefully, because the migrating state is not the obvious one: **while a shard is migrating, new messages already go
+to the destination, `node-02`, and the shard has no consumer at all.** Migration is a three-step operator workflow
 (driven by [`butcher`](Butcher.md); here we describe only what each step does to the data model).
 
-For example, shard #42 is located on node A. Let's look at the data flows — produce and consume:
+For example, shard #42 is located on `node-01`. Let's look at the data flows — produce and consume:
 
 ```
-STABLE — shard #42 owned by node A
+STABLE — shard #42 owned by node-01
 
             ┌────────────┐
             │   client   │
@@ -522,19 +527,19 @@ STABLE — shard #42 owned by node A
         produce│      ▲ consume
                ▼      │
           ┌───────────┴─┐        ┌─────────────┐
-          │   node A    │        │             │
-          │  produce ✓  │        │   node B    │
+          │   node-01   │        │             │
+          │  produce ✓  │        │   node-02   │
           │  consume ✓  │        │             │
           └─────────────┘        └─────────────┘
 
-     Produce writes to node A (client → A); consume reads from node A (A → client).
-     Node B is part of the cluster but doesn't handle shard #42.
+     Produce writes to node-01; consume reads from node-01.
+     node-02 is part of the cluster but doesn't handle shard #42.
 ```
 
-Now suppose we start migrating shard #42 from node A to node B. The data flows change the moment migration begins:
+Now suppose we start migrating shard #42 from `node-01` to `node-02`. The data flows change:
 
 ```
-MIGRATING — shard #42 moving A → B  (after `prepare`, before `finalize`)
+MIGRATING — shard #42 moving node-01 → node-02  (after `prepare`, before `finalize`)
 
             ┌────────────┐
             │   client   │
@@ -545,21 +550,21 @@ MIGRATING — shard #42 moving A → B  (after `prepare`, before `finalize`)
               ✗        └──────────────┐
         (no consumer)                 ▼
           ┌──────────────┐   move  ┌──────────────┐
-          │    node A    │ ──────▶ │    node B    │
+          │   node-01    │ ──────▶ │   node-02    │
           │  produce  ✗  │ (drain  │  produce  ✓  │
           │  consume  ✗  │  rows)  │  consume  ✗  │
           │  (old rows)  │         │              │
           └──────────────┘         └──────────────┘
 
-     Produce already writes to node B; consume is dead (no consumer) until `finalize`.
-     `move` drains #42's old rows from A to B; A stops handling #42 once finalized.
+     Produce already writes to node-02; nobody consumes the shard until `finalize`.
+     `move` drains #42's old rows from node-01 to node-02.
 ```
 
-Once `finalize` completes, the shard is stable again — but now owned by node B. The picture mirrors the first one, with B in
-node A's old role:
+Once `finalize` completes, the shard is stable again — but now owned by `node-02`. The picture mirrors the first one, with
+`node-02` in the old role of `node-01`:
 
 ```
-STABLE (after migration) — shard #42 now owned by node B
+STABLE (after migration) — shard #42 now owned by node-02
 
                                    ┌────────────┐
                                    │   client   │
@@ -569,53 +574,57 @@ STABLE (after migration) — shard #42 now owned by node B
                                produce│      ▲ consume
                                       ▼      │
           ┌─────────────┐        ┌───────────┴─┐
-          │             │        │   node B    │
-          │   node A    │        │  produce ✓  │
+          │             │        │   node-02   │
+          │   node-01   │        │  produce ✓  │
           │             │        │  consume ✓  │
           └─────────────┘        └─────────────┘
 
-     Produce writes to node B (client → B); consume reads from node B (B → client).
-     Node A is part of the cluster but no longer handles shard #42.
+     Produce writes to node-02; consume reads from node-02.
+     node-01 is part of the cluster but no longer handles shard #42.
 ```
 
 ### Step 1 — prepare
 
-Flip the shard from stable to migrating: set `producer_node = B`, `consumer_node = null`, `next_consumer_node = B`.
+Flip the shard from stable to migrating: set `producer_node = node-02`, `consumer_node = null`, `next_consumer_node = node-02`.
 
-Immediately after prepare:
-- **New messages for the shard go to node B.** Production has cut over.
+After prepare:
+- **New messages for the shard go to `node-02`.** Production has cut over.
 - **The shard is consumed by no one.** Because `consumer_node` is `null`, no node lists this shard among the ones it reads.
-- **The old rows still sit on node A**, not yet moved.
+- **The old rows still sit on `node-01`**, not yet moved.
+
+A client notices all this with its next refresh, within a minute by default. Until then it works by the old map: it still sends
+the messages of the shard to `node-01` and receives them from there.
 
 What does "consumed by no one" feel like to a running consumer? Not an error and not a stall — a `ClusterConsumer.receive()` keeps
-working normally; this shard simply contributes no rows, exactly as if it were an empty queue. Messages already on node A for this
-shard wait, untouched, until the migration finishes and consumption resumes on B. (This is why you don't leave a shard in the
-migrating state indefinitely — see the caution at the end of this section.)
+working normally; this shard simply contributes no rows, exactly as if it were an empty queue. All the messages of the shard wait
+until the migration finishes and consumption resumes on `node-02`. (This is why you don't leave a shard in the migrating state
+indefinitely — see [Failure modes](#failure-modes).)
 
 ### Step 2 — move
 
-**Move** the shard's existing rows from node A to node B — it genuinely relocates them: each batch is copied to B and then
-**deleted from A**, so the rows end up on B alone, not duplicated. This is the long-running step. It is **safe to re-run**: rows
-are inserted with `ON CONFLICT DO NOTHING` and deleted from the source only after they are safely on the target, so an interrupted
-move can simply be run again — already-moved rows are skipped and nothing is lost. One run repeats its
-passes until no rows of the migrating shards are left on the source, so you don't have to repeat it yourself.
+**Move** the shard's existing rows from `node-01` to `node-02` — it genuinely relocates them: each batch is copied to `node-02`
+and then **deleted from `node-01`**, so the rows end up on `node-02` alone, not duplicated. Move looks for rows of the shard on
+**all** the other nodes, not only on the old owner. This is the long-running step. It is **safe to re-run**: rows are inserted
+with `ON CONFLICT DO NOTHING` and deleted from the source only after they are safely on the target, so an interrupted move can
+simply be run again — already-moved rows are skipped and nothing is lost. One run repeats its passes until no rows of the
+migrating shards are left on the source, so you don't have to repeat it yourself.
 
 Two kinds of messages don't move as they are. butcher prints every one of them:
 
-- **A message with a new id.** If a different message on B already has its id, the moved message gets a new one. Normally this
-  doesn't happen: every node has its own range of ids. It happens when two nodes have one range, see
+- **A message with a new id.** If a different message on `node-02` already has its id, the moved message gets a new one. Normally
+  this doesn't happen: every node has its own range of ids. It happens when two nodes have one range, see
   [Message IDs.md](Message%20IDs.md#how-buckets-are-assigned).
-- **A duplicate.** If B already has a live message with the same value of a unique meta field, that message stays and the one from
-  A is dropped.
+- **A duplicate.** If `node-02` already has a live message with the same value of a unique meta field, that message stays and the
+  one from `node-01` is dropped.
 
-Move does not change `q__shard`. Producers are still writing to B; this step just drains A's existing backlog of the shard across
-to B.
+Move does not change `q__shard`. Producers are still writing to `node-02`; this step just brings the old messages of the shard
+there from `node-01`.
 
 ### Step 3 — finalize
 
-Return the shard to a stable state on the destination: set `consumer_node = next_consumer_node` (i.e. B) and
-`next_consumer_node = null`. Now `producer_node = consumer_node = B` — the shard is fully owned by B, and consumption of it
-resumes there.
+Return the shard to a stable state on the destination: set `consumer_node = next_consumer_node` (i.e. `node-02`) and
+`next_consumer_node = null`. Now `producer_node = consumer_node = node-02` — the shard is fully owned by `node-02`, and
+consumption of it resumes there.
 
 ### Where prepare and finalize write
 
@@ -646,12 +655,12 @@ naturally copies every shard currently in the migrating state, and `finalize` re
 ## Schema consistency
 
 Because a consumer may read from any node and a shard's data may be moved between nodes, **every node must carry the same kolbasa
-schema** — the same queue tables, with the same columns and indexes. If node A has a `meta_priority` column and node B doesn't,
-a message moved or routed between them can't be stored consistently.
+schema** — the same queue tables, with the same columns and indexes. If `node-01` has a `meta_priority` column and `node-02`
+doesn't, a message moved or routed between them can't be stored consistently.
 
-kolbasa keeps schemas aligned for you: when a `Cluster` starts up, it runs the normal
-[schema generation](Architecture.md#schema-generation-and-migration) against every node, so the queues you declare are created
-everywhere with the same shape. Divergence generally arises only from out-of-band changes (a node restored from an old backup, a
+kolbasa keeps schemas aligned for you: when a `Cluster` starts up, and later when its list of nodes or queues changes, it runs
+the normal [schema generation](Architecture.md#schema-generation-and-migration) against every node, so the queues you declare are
+created everywhere with the same shape. Divergence generally arises only from out-of-band changes (a node restored from an old backup, a
 manual `ALTER`, a node that missed a deploy).
 
 A statement of that schema can fail on a node: say, the node already has a table with the queue's name that isn't a queue
@@ -680,17 +689,17 @@ schema-consistency check is the right place to catch it early.
 
 | Situation | What happens |
 |---|---|
-| A node is **unreachable during produce** | Routing is by the cached map, not by live probing, so a *known* node that is simply down is still chosen and the `send` fails (the caller can retry). Redirection happens only when the shard's `producer_node` is **absent from the cluster map** (e.g. a removed node) — then the message is stored elsewhere instead of lost, and relocated later by migration. |
+| A node is **unreachable during produce** | Routing is by the cached map, not by live probing, so a *known* node that is simply down is still chosen and the `send` fails (the caller can retry). Redirection happens only when the shard's `producer_node` is **absent from the cluster map** (e.g. a removed node) — then the message is stored on another node instead of lost, and waits there until its shard is migrated, see [Produce path](#produce-path). |
 | A node is **unreachable during consume** | Each `receive()` picks one consumer node from the map at random, without checking reachability first; if that node happens to be down, that call fails. A subsequent `receive()` re-rolls and may land on a healthy node. Messages on the down node are not lost — they wait until it returns. |
 | A node is **unreachable during `move`** | The move can't drain that node's rows; re-run it once the node is back. Because move is re-runnable, an interruption is harmless. |
 | A node is **unreachable during a topology refresh** | The whole refresh fails, and the client keeps its old map until the next refresh. The error goes to the `TopologyUpdateErrorHandler`, a warning in the log by default. The first refresh, at startup, throws instead: without a map the cluster can't work. |
 | A node **takes no writes** (read-only, disk full) | The refresh reads the map and the new topology is in use. Bringing that node's copy of the map up to date fails, so the refresh ends with an error — a warning in the log by default — and every next refresh tries again. `prepare` and `finalize` write the other nodes and report the failed one. |
 | **Copies of the shard map differ** | Normal for up to one refresh after a change by hand or by butcher. The clients use the newest rows of all copies and bring the copies up to date. With no application running, `butcher sync-shards` does the same. |
 | A **schema statement fails** on a node | The refresh goes on: the new map is in use. The failure goes to the `TopologyUpdateErrorHandler`, a warning in the log by default, also on the first refresh at startup. Every next refresh runs the schema again until it goes through. A direct `cluster.updateTopology()` returns them in its `ClusterSchemaResult` instead. |
-| **Stale cluster topology** (between refreshes) | A client may briefly route by an old map after an operator changes ownership. The protocol tolerates the common cases: produce falls back when the map names a node that no longer exists, `delete()` broadcasts to all nodes for any ids its shard-routing missed, and a migrating shard reads as empty rather than wrong. |
+| **Stale cluster topology** (between refreshes) | A client may briefly route by an old map after an operator changes ownership. The protocol tolerates the common cases: produce falls back when the map names a node that no longer exists, `delete()` broadcasts to all nodes for any ids its shard-routing missed, and a migrating shard reads as empty rather than wrong. One case is left to you: a message sent to the old node after the move, see *Messages on a wrong node* below. |
 | **Schema divergence** between nodes | Detected by the schema-consistency check. `move` refuses to copy a table only if the number of its columns or indexes differs. Fix by re-running schema generation (or restoring the missing objects) on the lagging node. |
-| Messages **on a wrong node**, not on the node of their shard | No consumer receives them, but they are not lost. Finalize ran before all the data was moved, or a client with an old map sent a message to the old node after the move. `butcher check-cluster --checks=misplaced-messages` finds them. To get them back, migrate their shard to any other node: `move` collects the messages of a shard from all nodes. |
-| Shard **left in migrating state** too long | Its messages on the source node are not consumed until finalize. Not data loss, but a growing backlog — finish the migration. |
+| Messages **on a wrong node**, not on the node of their shard | No consumer receives them, but they are not lost. Finalize ran before all the data was moved, a client with an old map sent a message to the old node after the move, or the owner of the shard was not in the cluster when the message was sent. `butcher check-cluster --checks=misplaced-messages` finds them. To get them back, migrate their shard to any other node: `move` collects the messages of a shard from all nodes. |
+| Shard **left in migrating state** too long | None of its messages are consumed until finalize: neither the old ones on the source node nor the new ones on the destination. Not data loss, but a growing backlog — finish the migration. |
 
 ## Expansion and shrinking
 
@@ -715,30 +724,38 @@ here is the architectural shape.)
      `DataSource` — the same call kolbasa makes internally.
    - **Just restart.** If your application creates its queues at startup (the common pattern), restarting it against the enlarged
      node list creates the schema on the new node as a side effect of normal bootstrap.
-3. Migrate a subset of shards from the existing nodes to it (prepare → move → finalize), rebalancing the 1024 shards across the
-   now-larger set of nodes.
+3. Move a part of the shards to it. `butcher rebalance-cluster` does it in rounds, until the 1024 shards are spread evenly over
+   the now-larger set of nodes. Or choose the shards yourself and run the steps by hand: prepare → move → check → finalize.
+4. After a `rebalance-cluster`, wait for one refresh of the clients and run `butcher check-cluster --checks=misplaced-messages`:
+   a client with an old map could send a message to the old node after the move. [Failure modes](#failure-modes) says how to get
+   such messages back.
 
 ```
    before (2 nodes)            after expansion (3 nodes)
-   A: shards 0..511            A: shards 0..340
-   B: shards 512..1023         B: shards 341..681
-                               C: shards 682..1023   ← migrated in
+   node-01: 512 shards         node-01: 342 shards
+   node-02: 512 shards         node-02: 341 shards
+                               node-03: 341 shards   ← migrated in
 ```
 
 **Shrinking — remove a node.**
 
-1. Migrate **all** of the node's shards onto the remaining nodes (prepare → move → finalize for each).
-2. Once it owns no shards and holds no data, drop it from the node list and decommission the database.
+1. Move **all** of the node's shards onto the remaining nodes. `butcher drain-nodes` does it in rounds. By hand it is the same
+   prepare → move → check → finalize, with a target among the nodes that stay.
+2. Wait for one refresh of the clients, then make sure that the node owns no shards and holds no messages:
+   `butcher check-cluster --checks=shard-balance,misplaced-messages`.
+3. Remove the node from the node list of every application. Only then remove it from the butcher config and decommission the
+   database: a client that still has the node in its list can't refresh the shard map without it.
 
 ```
-   before (3 nodes)            after shrink (2 nodes)
-   A: shards 0..340            A: shards 0..511
-   B: shards 341..681          B: shards 512..1023
-   C: shards 682..1023   ──►   (C drained, then removed)
+   before (3 nodes)            after shrinking (2 nodes)
+   node-01: 342 shards         node-01: 512 shards
+   node-02: 341 shards         node-02: 512 shards
+   node-03: 341 shards   ──►   (drained, then removed)
 ```
 
-There is no automatic rebalancer: the operator chooses which shards move where. A balance check can *propose* a
-minimum-movement redistribution, but applying it is a deliberate, operator-driven sequence of migrations.
+Nothing rebalances a cluster on its own: an operator decides when shards move. `butcher rebalance-cluster` and
+`butcher drain-nodes` carry out a whole plan in one command, and `butcher check-cluster --checks=shard-balance` only shows it.
+[Butcher.md](Butcher.md#worked-examples) has both operations step by step.
 
 ### From a standalone database to a cluster
 

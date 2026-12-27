@@ -238,9 +238,9 @@ consumer.receive(
 ```
 
 The available filter conditions are `eq`, `neq`, `greater`, `greaterEq`, `less`, `lessEq`, `between`, `mod` (integer fields),
-`like` (strings), `oneOf`, `isNull`, `isNotNull`. Conditions combine with `and` / `or` / `not`, which are members of `Condition` (`a and b` and `!a` in 
-Kotlin; `a.and(b)` and `a.not()` in Java). For an expression the DSL doesn't cover, `nativeSql` takes a raw SQL pattern 
-referencing your meta-fields (use with care — it is not type-safe).
+`like` (strings), `oneOf`, `isNull`, `isNotNull`. Conditions combine with `and` / `or` / `not`, which are members of 
+`Condition` (`a and b` and `!a` in Kotlin; `a.and(b)` and `a.not()` in Java). For an expression the DSL doesn't cover, 
+`nativeSql` takes a raw SQL pattern referencing your meta-fields (use with care — it is not type-safe).
 
 For ordering, each meta-field exposes `asc()` and `desc()`. To order by several fields, join them with `then`:
 `PRIORITY.desc() then MERCHANT_ID.asc()`. Kolbasa always adds `scheduled_at` as the last sort key. So without an `order`, and
@@ -285,15 +285,17 @@ A message moves through a small set of states. This is the 30-second version; th
 semantics and uniqueness scopes — is in [Message state transitions.md](Message%20state%20transitions.md).
 
 ```
-                                                                          ┌────────────────────> DEAD
+                                                                          ┌────────────────────> DEAD ──sweep──> DLQ *
                                                                           │ (no attempts left)
                                                                           │
- ● ───────────> SCHEDULED ─────────────────> READY ─────────────────> IN_FLIGHT ─────────────────> COMPLETED
+ ● ───────────> SCHEDULED ─────────────────> READY ─────────────────> IN_FLIGHT ─────────────────> COMPLETED ──> Archive Queue *
      send()                (delay expired)            ↑   receive()       │         delete()
                                                       │                   │
                                                       │                   │ (timeout)
                                                       └───── RETRY <──────┘
 ```
+
+`*` If the queue has a [DLQ](#dlq--dead-letter-queue) or an [Archive Queue](#archive-queues). Without one, the message is deleted.
 
 | State | Meaning |
 |---|---|
