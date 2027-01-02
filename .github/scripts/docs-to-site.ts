@@ -741,7 +741,7 @@ interface RenderedDoc {
   lede: string;
   ledeText: string;
   body: string;
-  toc: [id: string, text: string][];
+  headings: { tag: string; id: string; text: string }[];
 }
 
 function renderDoc(site: Site, md: MarkdownIt, page: sitenav.Page): RenderedDoc {
@@ -859,9 +859,9 @@ function renderDoc(site: Site, md: MarkdownIt, page: sitenav.Page): RenderedDoc 
     const first = tokens.findIndex(t => t.type === 'paragraph_open');
     ledeText = first >= 0 ? inlineText(tokens[first + 1]) : title;
   }
-  const toc = tokens.flatMap((t, i): [string, string][] =>
-    t.type === 'heading_open' && t.tag === 'h2' ? [[attr(t, 'id'), inlineText(tokens[i + 1])]] : []);
-  return { title, lede, ledeText, body, toc };
+  const headings = tokens.flatMap((t, i) => t.type === 'heading_open'
+    ? [{ tag: t.tag, id: attr(t, 'id'), text: inlineText(tokens[i + 1]) }] : []);
+  return { title, lede, ledeText, body, headings };
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -875,7 +875,7 @@ function description(text: string, limit = 200): string {
   return end > 60 ? cut.slice(0, end + 1) : cut.slice(0, cut.lastIndexOf(' ')) + '…';
 }
 
-function pageHtml(site: Site, page: sitenav.Page, doc: RenderedDoc): string {
+function pageHtml(site: Site, page: sitenav.Page, doc: RenderedDoc, search: string): string {
   const index = site.pages.findIndex(p => p.slug === page.slug);
   const prev = site.pages[index - 1];
   const next = site.pages[index + 1];
@@ -891,7 +891,8 @@ function pageHtml(site: Site, page: sitenav.Page, doc: RenderedDoc): string {
   });
   const side = groups.map(g => `<span class="k">${esc(g.name)}</span><ul>${g.items}</ul>`).join('');
   const sideMobile = groups.map(g => g.items).join('');
-  const tocHtml = doc.toc.map(([id, text]) => `<li><a href="#${esc(id)}">${esc(text)}</a></li>`).join('');
+  const tocHtml = doc.headings.filter(h => h.tag === 'h2')
+    .map(({ id, text }) => `<li><a href="#${esc(id)}">${esc(text)}</a></li>`).join('');
   let pager = '';
   if (prev || next) {
     pager = '<div class="pager" role="navigation" aria-label="Previous and next">';
@@ -914,7 +915,9 @@ function pageHtml(site: Site, page: sitenav.Page, doc: RenderedDoc): string {
     side,
     side_mobile: sideMobile,
     edit: esc(`${REPO}/blob/main/${quote(sitenav.repoPath(page.file))}`),
-    toc: doc.toc.length ? `<span class="k">On this page</span><ul id="toc">${tocHtml}</ul>` : '',
+    toc: tocHtml ? `<span class="k">On this page</span><ul id="toc">${tocHtml}</ul>` : '',
+    toc_mobile: tocHtml ? `<details name="browse"><summary>On this page</summary><ul>${tocHtml}</ul></details>` : '',
+    search,
   });
 }
 
@@ -1013,8 +1016,16 @@ function main() {
     rmSync(site.out, { recursive: true, force: true });
     mkdirSync(site.out, { recursive: true });
 
-    for (const page of site.pages) {
-      writeFileSync(join(site.out, `${page.slug}.html`), pageHtml(site, page, renderDoc(site, md, page)));
+    const docs = site.pages.map(page => ({ page, doc: renderDoc(site, md, page) }));
+    // Keep search local. The link checker validates these destinations along with the sidebar and article.
+    const search = docs.map(({ page, doc }) => {
+      const url = esc(page.slug) + '.html';
+      const title = esc(page.title);
+      return `<a href="${url}">${title}</a>` + doc.headings.map(({ id, text }) =>
+        `<a href="${url}#${esc(id)}"><small>${title}</small>${esc(text)}</a>`).join('');
+    }).join('');
+    for (const { page, doc } of docs) {
+      writeFileSync(join(site.out, `${page.slug}.html`), pageHtml(site, page, doc, search));
     }
     writeFileSync(join(site.out, 'index.html'), fill(REDIRECT, { first: esc(site.pages[0]!.slug) }));
     for (const image of [...site.images].sort()) {

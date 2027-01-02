@@ -19,83 +19,138 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <style>
-/* VOICE  developer to developer: what changed, what breaks, what to do
-   IDEA   a release ledger: every version a dated entry, breaking changes flagged like a red stamp
-   PICTURE the upgrade helper: pick the version you run, see exactly what stands between you and the latest
-   COLOUR same as kolbasa: black band, white/near-black ground, terracotta for breaking, green for fixes
-   TYPE   Onest for prose, JetBrains Mono for versions, classes and options
-   LAYOUT nav, title + upgrade helper on the band, then a version rail beside the release list */
-:root{color-scheme:light dark;
---bg:light-dark(#ffffff,#0a0a0a);--ink:light-dark(#0a0a0a,#ededed);--mute:light-dark(#404040,#b8b8b8);
---line:light-dark(#e5e5e5,#262626);--soft:light-dark(#f5f5f5,#141414);
---band:#0f1b2d;--bandmute:#b8c2d1;--brand:#f0642a;
---brk:light-dark(#c2410c,#ff8f6b);--ok:light-dark(#1f8a5b,#4cc38a);--add:light-dark(#1d4ed8,#8ab4ff);--sch:light-dark(#7c3aed,#c4a5ff)}
-:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+:root {
+  color-scheme:light dark;
+  --bg:light-dark(#fff,#0c1421); --ink:light-dark(#101c30,#f5f8ff); --mute:light-dark(#4a5b71,#b1bfd4);
+  --line:light-dark(#dce3ed,#25364c); --soft:light-dark(#f5f8fc,#101b2c);
+  --band:#091321; --bandmute:#b4c3d9; --brand:#ff783e; --accent:light-dark(#b43d09,#ff9561);
+  --ok:light-dark(#12714c,#66daaa);
+}
 *{box-sizing:border-box;min-width:0}
-html{scroll-padding-top:76px;scroll-behavior:smooth}
-body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Onest,system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+html{scroll-padding-top:72px;scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Onest,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
 a{color:inherit}
-h1,h2,h3{letter-spacing:-.01em;line-height:1.14;margin:0;text-wrap:balance}
-h1{font-size:clamp(34px,5vw,52px);font-weight:700}
-p{margin:0}
-code{font-family:"JetBrains Mono",ui-monospace,monospace;font-size:.86em;overflow-wrap:anywhere;padding:1px 5px;border-radius:5px;background:var(--soft);box-shadow:inset 0 0 0 1px var(--line)}
-.wrap{max-width:1240px;margin:0 auto}
-.band{padding-block:clamp(36px,5vw,72px);padding-inline:max(5vw,16px)}
-nav{position:sticky;top:0;z-index:5;background:var(--band);color:#fff;padding:12px max(5vw,16px)}
-nav .wrap{display:flex;align-items:center;gap:24px;flex-wrap:wrap}
-.logo{font:700 24px Onest,sans-serif;text-decoration:none;display:inline-flex;align-items:center;gap:10px}
-.logo svg{width:30px;height:30px;flex:none}.logo small{font:600 15px "JetBrains Mono",monospace;color:var(--brand)}
-.links{display:flex;gap:22px;flex-wrap:wrap;margin-left:auto;font-size:16px}
-.links a{text-decoration:none;color:var(--bandmute)}.links a.gh{display:inline-flex;align-items:center;gap:7px}.links a.gh svg{width:18px;height:18px;flex:none}.links a:hover{color:#fff}
-a:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #8f8f8f;outline-offset:2px}
-.hero{background:radial-gradient(ellipse 70% 80% at 0% 100%,rgba(51,103,145,.35),transparent 70%),var(--band);color:#fff}
-.hero .top{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:32px 56px;align-items:end}
-.lead{font-size:clamp(17px,1.6vw,20px);color:var(--bandmute);max-width:52ch;margin-top:16px}
-.latest{display:inline-flex;gap:10px;align-items:center;margin-top:20px;font:600 15px "JetBrains Mono",monospace;color:#fff}
-.latest span{color:var(--bandmute);font-family:Onest,sans-serif;font-weight:400}
-.up{background:#0a1322;border:1px solid #24344c;border-radius:14px;padding:20px 22px}
-.up label{display:block;font-size:15px;color:var(--bandmute);margin-bottom:8px}
-.uprow{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
-select,input[type=search]{font:500 16px Onest,sans-serif;min-height:44px;border-radius:8px;padding:0 12px}
-.up select{-webkit-appearance:none;appearance:none;min-width:220px;padding:0 40px 0 14px;color:#fff;border:1px solid #2a3b55;font-family:"JetBrains Mono",monospace;cursor:pointer;background:#14203a url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23c4c4c4' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 14px center}
+h1,h2,h3{letter-spacing:-.035em;line-height:1.15;margin:0;text-wrap:balance}
+h1{font-size:clamp(42px,5.25vw,74px);font-weight:700;line-height:1.055;letter-spacing:-.055em}
+h2{font-size:clamp(30px,3.3vw,44px);font-weight:600}
+h3{font-size:20px;font-weight:600;letter-spacing:-.02em}
+p{margin:0;text-wrap:pretty}
+code,pre,.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+p code{font-size:.9em;overflow-wrap:anywhere}
+.wrap{max-width:1200px;margin:0 auto}
+.band{padding:clamp(56px,6.6vw,96px) max(5vw,16px)}
+section.band{border-top:1px solid var(--line)}
+.icon{width:1.2em;height:1.2em;flex:none;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+button,a{touch-action:manipulation}
+button{color:inherit;font:inherit;background:none;border:0;cursor:pointer}
+:focus-visible{outline:3px solid #609afe;outline-offset:3px}
+nav{position:sticky;top:0;z-index:5;background:var(--band);color:#fff;padding-inline:max(5vw,16px);border-bottom:1px solid #ffffff17}
+nav .wrap,.links,.logo,.gh{display:flex;align-items:center}
+nav .wrap{height:72px;gap:clamp(16px,2.4vw,36px)}
+.logo,.links a,.gh{text-decoration:none}
+.logo{font-size:25px;font-weight:700;letter-spacing:-.04em;gap:10px;margin-right:auto}
+.logo svg{width:34px;height:34px;flex:none}
+.links,.gh{font-size:15px;font-weight:500;white-space:nowrap}
+.links{gap:clamp(16px,2.1vw,30px);color:#c3cee0}
+.links a:hover{color:white}
+.gh,.menu{border-radius:9px;justify-content:center;gap:9px;transition:background .18s,border-color .18s}
+.gh{background:#ffffff06;border:1px solid #ffffff38}
+.gh{padding:7px 15px}
+.gh svg{width:18px;height:18px}
+.gh:hover,.menu:hover{background:#ffffff14;border-color:#ffffff60}
+.menu{display:none}
+footer{padding:32px max(5vw,16px);font-size:15px;color:var(--mute);border-top:1px solid var(--line)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}
+footer a{text-decoration:none}footer a:hover{color:var(--ink)}
+footer .end{margin-left:auto}
+@media(max-width:760px){footer .end{margin-left:0}}
+@media(max-width:1020px){
+  nav .wrap{height:64px;gap:12px}
+  .gh{margin-left:auto}
+  .menu{display:flex;width:40px;height:40px;order:1}
+  .menu[aria-expanded=false] .x,.menu[aria-expanded=true] .menu-icon{display:none}
+  .links{display:none;position:absolute;inset:100% 0 auto;max-height:calc(100dvh - 64px);overflow:auto;background:var(--band);border-block:1px solid #263957;padding:10px 5vw 16px;box-shadow:0 20px 30px #03091840}
+  .links a{display:block;padding:11px 0}
+  .menu[aria-expanded=true]+.links{display:block}
+}
+@media(max-width:540px){
+  .logo{font-size:22px;gap:8px}
+  .logo svg{width:30px;height:30px}
+  .gh{font-size:14px;padding:6px 11px}
+  nav .wrap{gap:7px}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+:root{--brk:light-dark(#b43d09,#ff996b);--add:light-dark(#2258c4,#94bcff);--sch:light-dark(#7440c8,#c9adff)}
+.hero{background:radial-gradient(ellipse 52% 117% at 63% 70%,#1d3d6677,transparent),var(--band);color:white;overflow:hidden;padding-block:clamp(44px,5vw,72px)}
+.top{display:grid;grid-template-columns:1fr 1.12fr;gap:6%;position:relative;align-items:center}
+.intro,.up{position:relative}
+.history{position:absolute;height:140%;top:-20%;right:39%;width:35%;opacity:.85}
+.lead{font-size:clamp(17px,1.48vw,20px);line-height:1.55;letter-spacing:-.01em;color:var(--bandmute);max-width:min(22em,86%);margin-top:18px}
+.latest{display:flex;width:fit-content;align-items:center;gap:10px;font-weight:500;font-size:13px;border:1px solid #ffffff24;background:#ffffff06;padding:5px 11px;border-radius:20px;text-decoration:none;color:#c1cfe0;margin-bottom:20px}
+.latest:hover{color:white;border-color:#ffffff46}
+.latest .mono{display:flex;align-items:center;gap:7px;color:#ff9969;font-weight:600;font-size:12px;border-right:1px solid #ffffff30;padding-right:10px}
+.up{background:#0d192bf5;border:1px solid #30445e;border-radius:16px;box-shadow:0 24px 60px -26px #0008;padding:24px 28px}
+.up label{display:flex;align-items:center;gap:10px;font-size:19px;font-weight:600;letter-spacing:-.02em}
+.up label .icon{color:#ff915d}
+.uprow{display:flex;align-items:center;gap:16px;margin-top:18px}
+.uprow>.icon{color:#a7bddb}
+.up select,#to{font:500 15px "JetBrains Mono",monospace;border-radius:8px;min-height:44px;flex:1}
+.up select{appearance:none;cursor:pointer;padding:0 34px 0 14px;color:#fff;border:1px solid #3c5371;background:#17283f url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23c9d6e7' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 14px center}
+.up select:hover{border-color:#94accb}
 .up select option{background:#14203a;color:#fff}
-.up .arrow{color:var(--bandmute);font:600 15px "JetBrains Mono",monospace}
-.sum{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:16px}
-.sum div{background:#121d30;border-radius:10px;padding:10px 12px}
-.sum b{display:block;font:700 26px Onest,sans-serif;line-height:1.1}
-.sum span{font-size:13px;color:#a3a3a3}
-.sum .b b{color:#ff8f6b}.sum .s b{color:#c4a5ff}
-.upnote{font-size:14px;color:#a3a3a3;margin-top:12px}
-.upnote button{background:none;border:0;color:#fff;text-decoration:underline;text-decoration-color:var(--brand);text-underline-offset:3px;font:inherit;cursor:pointer;padding:0}
-.body{display:grid;grid-template-columns:200px minmax(0,1fr);gap:clamp(28px,4vw,56px);align-items:start}
-.rail{position:sticky;top:84px;max-height:calc(100vh - 100px);overflow:auto;font:14px "JetBrains Mono",monospace}
-.rail a{display:flex;justify-content:space-between;gap:8px;padding:5px 10px;border-radius:6px;text-decoration:none;color:var(--mute)}
-.rail a:hover{background:var(--soft);color:var(--ink)}
-.rail a.dim{opacity:.35}
-.rail a i{font-style:normal;color:var(--brk);font-weight:600}
-.tools{display:flex;gap:12px 16px;flex-wrap:wrap;align-items:center;padding-bottom:16px;border-bottom:1px solid var(--line)}
-.chips{display:flex;gap:6px;flex-wrap:wrap}
-.chip{min-height:40px;padding:0 14px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--mute);font:500 15px Onest,sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:8px}
-.chip[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
-.chip i{width:9px;height:9px;border-radius:50%;display:block}
-.tools input{flex:1 1 220px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
-.count{color:var(--mute);font-size:15px;width:100%}
-.rel{padding:32px 0;border-bottom:1px solid var(--line)}
-.rel[hidden]{display:none}
-.rh{display:flex;align-items:baseline;gap:8px 16px;flex-wrap:wrap}
-.rh h2{font:700 26px "JetBrains Mono",monospace;letter-spacing:-.02em}
+#to{display:flex;align-items:center;justify-content:center;gap:10px;background:#142339;border:1px solid #253953}
+#to small{font:500 13px Onest,system-ui,sans-serif;color:#76e3bb}
+.sum{display:grid;grid-template-columns:repeat(4,1fr);margin:24px 0 0;padding-top:20px;border-top:1px solid #293b53}
+.sum div{display:grid;gap:4px;padding-left:clamp(12px,1.5vw,22px);border-left:1px solid #293b53}
+.sum div:first-child{padding:0;border:0}
+.sum b{font-size:28px;line-height:1.1;letter-spacing:-.035em;font-weight:600}
+.sum span,.upnote{font-size:14px;color:#b1c2db}
+.sum .b b{color:#ff986b}.sum .s b{color:#c6a9ff}.sum .f b{color:#70ddba}
+.upnote{margin-top:16px}
+.upnote:empty{display:none}
+.upnote button,.reset{padding:0;color:#ffab81;text-decoration:underline;text-underline-offset:3px}
+main.band{padding-top:clamp(32px,4vw,60px)}
+.body{display:grid;grid-template-columns:190px minmax(0,1fr);gap:clamp(36px,5.5vw,80px);align-items:start}
+.rail{position:sticky;top:98px;max-height:calc(100dvh - 116px);overflow:auto;scrollbar-width:thin;padding-right:8px}
+.rail h2{font:600 13px "JetBrains Mono",monospace;color:var(--mute);letter-spacing:.07em;text-transform:uppercase;margin:10px 0 16px 12px}
+.rail a{display:flex;align-items:center;padding:8px 12px;border-radius:7px;text-decoration:none;font:14px "JetBrains Mono",monospace;color:var(--mute);gap:10px}
+.rail a:hover{background:var(--soft)}
+.rail a[aria-current]{background:color-mix(in srgb,var(--brand) 12%,transparent);color:var(--accent);font-weight:600}
+.rail a:before{content:"";width:6px;height:6px;border-radius:50%;background:var(--line)}
+.rail a[aria-current]:before{background:var(--brand)}
+.rail small,.rh .latest-tag{font:600 12px Onest,system-ui,sans-serif;color:var(--ok)}
+.rail small{margin-left:auto}
+.tools{display:flex;gap:16px;flex-wrap:wrap;align-items:center;padding-bottom:18px;border-bottom:1px solid var(--line)}
+.chips{display:flex;flex-wrap:wrap;gap:7px}
+.chip{min-height:40px;padding:0 13px;border-radius:9px;border:1px solid var(--line);color:var(--mute);font:500 14px Onest,system-ui,sans-serif;display:flex;align-items:center;gap:8px}
+.chip:hover{background:var(--soft);border-color:var(--mute)}
+.chip[aria-pressed=true]{color:var(--ink);border-color:var(--tone);background:color-mix(in srgb,var(--tone) 10%,var(--bg))}
+.chip i{width:8px;height:8px;border-radius:50%;background:var(--tone)}
+.find{display:flex;align-items:center;gap:8px;flex:1 1 190px;background:var(--soft);padding:0 12px;border:1px solid var(--line);border-radius:9px;color:var(--mute)}
+.find .icon{width:18px}
+.find:focus-within{outline:2px solid #609afe}
+.find input{flex:1;background:none;color:var(--ink);border:0;outline:none;font:15px Onest,system-ui,sans-serif;height:40px}
+.find input::placeholder{color:var(--mute)}
+.count{font-size:14px;color:var(--mute);display:flex;align-items:center;gap:12px;flex-basis:100%}
+.reset{color:var(--accent);white-space:nowrap;margin-left:auto}
+.rel{padding:32px 0 38px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.rh{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap}
+.rh h2{font:600 27px "JetBrains Mono",monospace;letter-spacing:-.045em}
 .rh h2 a{text-decoration:none}.rh h2 a:hover{text-decoration:underline;text-decoration-color:var(--brand)}
-.rh time{color:var(--mute);font-size:15px;white-space:nowrap}
-.rh .pr{font:14px "JetBrains Mono",monospace;color:var(--mute);text-decoration-color:var(--line)}
-.rh .tag{font:600 12px Onest,sans-serif;padding:3px 9px;border-radius:5px;background:color-mix(in srgb,var(--brk) 16%,transparent);color:var(--brk)}
-.hl{font-size:19px;font-weight:500;margin-top:10px;max-width:70ch}
-.items{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:10px}
-.items li{display:grid;grid-template-columns:92px minmax(0,1fr);gap:14px;align-items:baseline;color:var(--mute);max-width:86ch}
-.items li[hidden]{display:none}
+.rh .pr{display:flex;align-items:center;gap:5px;margin-left:auto;font-size:14px;color:var(--mute);text-decoration:none}
+.rh .pr:hover{color:var(--accent)}
+.rh .pr svg{width:15px}
+.rh .latest-tag,.rh .tag{font:600 12px Onest,system-ui,sans-serif;padding:4px 9px;border-radius:6px;background:color-mix(in srgb,currentColor 11%,transparent)}
+.rh .tag{color:var(--brk)}
+.hl{font-size:20px;letter-spacing:-.015em;font-weight:500;margin-top:14px;line-height:1.45}
+code{font-size:.85em;padding:1px 5px;border-radius:5px;background:var(--soft);box-shadow:inset 0 0 0 1px var(--line)}
+.items{list-style:none;margin:20px 0 0;padding:0;display:grid;gap:16px}
+.items li{display:grid;grid-template-columns:78px minmax(0,1fr);gap:16px;align-items:baseline;color:var(--mute)}
+.items a,.hl a,.src a{text-underline-offset:3px;text-decoration-color:var(--brand);color:var(--ink)}
 .items .txt>span{display:block}.items .txt>*+*{margin-top:8px}
 .items pre{margin:0;padding:10px 14px;border:1px solid var(--line);border-radius:8px;background:var(--soft);overflow-x:auto}
 .items pre code{padding:0;background:none;box-shadow:none;font-size:13px;line-height:1.6;overflow-wrap:normal;white-space:pre}
-.k{font:600 12px Onest,sans-serif;text-transform:uppercase;letter-spacing:.06em;justify-self:start;padding:2px 8px;border-radius:5px;white-space:nowrap}
+.k{font:600 12px Onest,sans-serif;justify-self:start;padding:3px 9px;border-radius:5px;white-space:nowrap}
 .k.breaking{color:var(--brk);background:color-mix(in srgb,var(--brk) 14%,transparent)}
 .k.schema{color:var(--sch);background:color-mix(in srgb,var(--sch) 14%,transparent)}
 .k.added{color:var(--add);background:color-mix(in srgb,var(--add) 14%,transparent)}
@@ -105,52 +160,119 @@ select,input[type=search]{font:500 16px Onest,sans-serif;min-height:44px;border-
 mark{background:color-mix(in srgb,var(--brand) 30%,transparent);color:inherit;border-radius:3px}
 .empty{padding:40px 0;color:var(--mute)}
 .src{color:var(--mute);font-size:15px;margin-top:28px}
-footer{padding:32px max(5vw,16px);font-size:15px;color:var(--mute);border-top:1px solid var(--line)}
-footer .wrap{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}
-footer a{text-decoration:none}footer a:hover{color:var(--ink)}footer .end{flex-basis:100%;margin-top:6px;padding-top:16px;border-top:1px solid var(--line)}
-@media(max-width:900px){.hero .top,.body{grid-template-columns:minmax(0,1fr)}.rail{display:none}}
-@media(max-width:600px){.links{gap:0}.links a:not(.gh){display:none}.sum{grid-template-columns:repeat(2,minmax(0,1fr))}.items li{grid-template-columns:minmax(0,1fr);gap:4px}footer .end{margin-left:0}}
-@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
-@media(max-width:380px){nav .wrap{flex-wrap:nowrap;gap:8px}.links a.gh{font-size:0;padding:4px}.links a.gh svg{width:22px;height:22px}}
+@media(max-width:1020px){
+  .body{grid-template-columns:150px 1fr;gap:32px}
+  .rail a{padding:8px;gap:7px}
+  .up{padding:20px}
+  .sum span{font-size:13px}
+  .top{gap:4%}
+  .history{right:40%;width:29%}
+  .lead{max-width:83%}
+  .uprow{gap:10px}
+  .up select,#to{font-size:14px}
+}
+@media(max-width:900px){
+  .body{grid-template-columns:1fr}
+  .rail{display:none}
+  .top{grid-template-columns:1fr;gap:32px}
+  .intro{text-align:center}.latest{margin-inline:auto}
+  .lead{max-width:32em;margin-inline:auto}
+  .history{display:none}
+  .up{width:min(100%,580px);justify-self:center}
+}
+@media(max-width:600px){
+  h1{font-size:44px}
+  .hero{padding-block:36px 32px}
+  .up{padding:16px;border-radius:12px}
+  .up label{font-size:17px}
+  .sum{margin-top:18px;padding-top:16px}
+  .sum div{padding-left:9px}
+  .sum b{font-size:22px}
+  .sum span{font-size:12px;line-height:1.2}
+  .up select{padding-left:9px;min-width:53%;background-position:right 9px center}
+  #to small{display:none}
+  .uprow{gap:7px;margin-top:12px}
+  .find{order:-1;flex-basis:100%}.find input{font-size:16px}
+  .tools{gap:12px}
+  .chips{width:100%;justify-content:space-between;gap:4px}
+  .chip{gap:5px;padding:0 6px;min-height:36px;font-size:13px;justify-content:center;flex:auto}
+  .chip i{width:6px;height:6px}
+  .items li{grid-template-columns:1fr;gap:6px;font-size:16px}
+  .rh h2{font-size:21px}
+  .rh{gap:8px}
+  .rh .pr{font-size:13px}
+  .hl{font-size:18px}
+  .rel{padding:26px 0}
+}
+@media(max-width:450px){
+  .chip i{display:none}
+  .chip{padding:0 4px;font-size:12px}
+}
+@media(max-width:355px){
+  .chip{padding:0 2px;font-size:11px}
+  .sum div{padding-left:6px}
+  .sum span{font-size:11px}
+  .up select,#to{font-size:12px}
+}
 </style>
 </head>
 <body>
 
-<nav><div class="wrap">
-  <a class="logo" href="index.html#top"><svg viewBox="0 0 128 128" aria-hidden="true"><circle cx="64" cy="64" r="57" fill="none" stroke="currentColor" stroke-width="9"/><path d="M78.90 35.68A32 32 0 1 1 49.10 35.68" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><circle cx="94.43" cy="54.11" r="10.5" fill="currentColor"/><circle cx="82.81" cy="89.89" r="10.5" fill="currentColor"/><circle cx="45.19" cy="89.89" r="10.5" fill="currentColor"/><circle cx="33.57" cy="54.11" r="10.5" fill="currentColor"/><circle cx="64.00" cy="32.00" r="10.5" fill="#f0642a"/></svg><span>kolbasa <small>/ changelog</small></span></a>
-  <div class="links"><a href="index.html">kolbasa</a><a href="docs/getting-started.html">Docs</a><a href="butcher.html">Butcher</a><a class="gh" href="https://github.com/vgv/kolbasa/blob/main/CHANGELOG.md"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.870 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a></div>
+<nav aria-label="Main"><div class="wrap">
+  <a class="logo" href="index.html#top"><svg viewBox="0 0 128 128" aria-hidden="true"><circle cx="64" cy="64" r="57" fill="none" stroke="currentColor" stroke-width="9"/><path d="M78.90 35.68A32 32 0 1 1 49.10 35.68" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><circle cx="94.43" cy="54.11" r="10.5" fill="currentColor"/><circle cx="82.81" cy="89.89" r="10.5" fill="currentColor"/><circle cx="45.19" cy="89.89" r="10.5" fill="currentColor"/><circle cx="33.57" cy="54.11" r="10.5" fill="currentColor"/><circle cx="64.00" cy="32.00" r="10.5" fill="#f0642a"/></svg>kolbasa</a>
+  <button class="menu" type="button" aria-expanded="false" aria-controls="links" aria-label="Navigation menu"><svg class="icon menu-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg> <svg class="icon x" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
+  <div class="links" id="links">
+    <a href="index.html">Overview</a><a href="index.html#features">Features</a><a href="index.html#spring">Spring Boot</a><a href="index.html#install">Install</a><a href="docs/getting-started.html">Docs</a><a href="butcher.html">Butcher CLI</a>
+  </div>
+  <a class="gh" href="https://github.com/vgv/kolbasa"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.130-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.780-.2-3.640-.89-3.640-3.950 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a>
 </div></nav>
 
 <header class="hero band" id="top"><div class="wrap top">
-  <div>
+  <svg class="history" viewBox="0 0 420 400" fill="none" aria-hidden="true">
+    <defs>
+      <linearGradient id="track" x1="0" y1="0" x2="0" y2="1">
+        <stop stop-color="#83bcff" stop-opacity="0"/><stop offset=".42" stop-color="#78a8f3"/>
+        <stop offset="1" stop-color="#83bcff" stop-opacity="0"/>
+      </linearGradient>
+      <g id="commit"><circle r="13" fill="currentColor" opacity=".14"/><circle r="6" fill="#13243e" stroke="currentColor" stroke-width="2.5"/></g>
+    </defs>
+    <g stroke="url(#track)" stroke-width="2">
+      <path d="M182 0V400"/><path d="M242 0V95Q242 122 217 142L205 152Q182 172 182 194V400"/>
+      <path d="M182 0V202Q182 230 207 251L222 264Q242 280 242 304V400"/>
+    </g>
+    <g color="#88bcff"><use href="#commit" x="182" y="106"/><use href="#commit" x="242" y="78"/><use href="#commit" x="242" y="316"/></g>
+    <use href="#commit" x="182" y="198" color="#ff8b50"/>
+  </svg>
+  <div class="intro">
+    <a class="latest" id="latest" href="#list"><span class="mono"><svg class="icon tag" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h9l9 9-9 9-9-9zM8 7a1 1 0 1 0 .1 0Z"/></svg> <span id="version"></span></span>Latest release <svg class="icon right" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>
     <h1>Changelog</h1>
-    <p class="lead">Every kolbasa release: what was added, what changed, what was fixed, and what you need to do when you upgrade.</p>
-    <div class="latest" id="latest"></div>
+    <p class="lead">Explore what’s new in kolbasa and check for breaking changes before you upgrade.</p>
   </div>
   <div class="up">
-    <label for="from">Upgrading? Pick the version you run now</label>
-    <div class="uprow"><select id="from"></select><span class="arrow" id="to"></span></div>
+    <label for="from"><svg class="icon branch" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3a3 3 0 1 0 .1 0ZM6 15a3 3 0 1 0 .1 0ZM18 3a3 3 0 1 0 .1 0ZM6 9v6M18 9q0 4-5 4t-7 3"/></svg> Compare releases</label>
+    <div class="uprow"><select id="from" aria-label="Your current version"></select><svg class="icon arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg> <span id="to"></span></div>
     <div class="sum" id="sum"></div>
     <p class="upnote" id="upnote"></p>
   </div>
 </div></header>
 
 <main class="band"><div class="wrap body">
-  <aside class="rail" id="rail" aria-label="Versions"></aside>
+  <aside class="rail" aria-label="Versions"><h2>Versions</h2><div id="rail"></div></aside>
   <div>
-    <div class="tools">
-      <div class="chips" id="chips" role="group" aria-label="Show only"></div>
-      <div class="count" id="count" aria-live="polite"></div>
+    <div class="tools" id="filters">
+      <div class="chips" id="chips" role="group" aria-label="Filter by category"></div>
+      <label class="find"><svg class="icon search" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Zm-2 5.5 5 5"/></svg> <input type="search" id="search" placeholder="Search releases…" aria-label="Search releases"></label>
+      <div class="count"><span id="count" aria-live="polite"></span><button class="reset" id="reset" type="button" hidden>Clear filters</button></div>
     </div>
     <div id="list"></div>
-    <p class="src">Source: <a href="https://github.com/vgv/kolbasa/blob/main/CHANGELOG.md">CHANGELOG.md</a> in the kolbasa repository. Each release links to its changes since the previous one.</p>
+    <p class="src">Release notes come from <a href="https://github.com/vgv/kolbasa/blob/main/CHANGELOG.md">CHANGELOG.md</a>. Each diff compares a release with its predecessor.</p>
   </div>
 </div></main>
 
 <footer><div class="wrap">
   <a href="index.html">kolbasa</a>
   <a href="docs/getting-started.html">Docs</a>
-  <a href="butcher.html">Butcher</a>
+  <a href="butcher.html">Butcher CLI</a>
   <a href="https://github.com/vgv/kolbasa">GitHub</a>
   <a href="https://central.sonatype.com/artifact/io.github.vgv/kolbasa">Maven Central</a>
   <span class="end">Apache License 2.0</span>
@@ -158,6 +280,19 @@ footer a{text-decoration:none}footer a:hover{color:var(--ink)}footer .end{flex-b
 
 <script>
 {
+const menu = document.querySelector('.menu');
+const closeMenu = () => menu.setAttribute('aria-expanded', 'false');
+menu.addEventListener('click', () => menu.setAttribute('aria-expanded', String(menu.getAttribute('aria-expanded') !== 'true')));
+document.addEventListener('click', e => { if (!menu.contains(e.target)) closeMenu(); });
+document.addEventListener('focusin', e => { if (!e.target.closest('nav')) closeMenu(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && menu.getAttribute('aria-expanded') === 'true') {
+    closeMenu();
+    menu.focus();
+  }
+});
+
+
 /* b breaking · s schema · a added · c changed · f fixed. `x` marks code. */
 /* REL:BEGIN */
 const REL = [
@@ -329,13 +464,28 @@ REL.forEach(r => r.i.sort((x, y) => ORDER.indexOf(x[0]) - ORDER.indexOf(y[0])));
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 /* Text with `code` and [links](https://… or docs/….html); an entry may also hold fenced code blocks, on lines of their own. */
 const inline = s => esc(s.trim()).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\[([^\]]+)\]\(((?:https:\/\/|docs\/)[^)\s]+)\)/g, '<a href="$2">$1</a>');
-const fmt = (s, q) => {
-  let h = s.split(/(```[\s\S]*?\n```)/).map(part => {
-    const m = part.match(/^```(\w*)\n([\s\S]*)\n```$/);
-    return m ? `<pre><code${m[1] ? ` class="lang-${esc(m[1])}"` : ''}>${esc(m[2])}</code></pre>` : (part.trim() ? `<span>${inline(part)}</span>` : '');
-  }).join('');
-  if (q) { const rx = new RegExp('(' + q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')(?![^<]*>)', 'gi'); h = h.replace(rx, '<mark>$1</mark>'); }
-  return h;
+const fmt = s => s.split(/(```[\s\S]*?\n```)/).map(part => {
+  const m = part.match(/^```(\w*)\n([\s\S]*)\n```$/);
+  return m ? `<pre><code${m[1] ? ` class="lang-${esc(m[1])}"` : ''}>${esc(m[2])}</code></pre>` : (part.trim() ? `<span>${inline(part)}</span>` : '');
+}).join('');
+
+// Highlight text nodes only, leaving link targets and code formatting intact.
+const highlight = (root, q) => {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const hits = [];
+  while (walker.nextNode()) {
+    if (walker.currentNode.data.toLowerCase().includes(q)) hits.push(walker.currentNode);
+  }
+  const pattern = new RegExp('(' + q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'gi');
+  for (const node of hits) {
+    const pieces = node.data.split(pattern);
+    node.replaceWith(...pieces.map((text, i) => {
+      if (!(i % 2)) return text;
+      const mark = document.createElement('mark');
+      mark.textContent = text;
+      return mark;
+    }));
+  }
 };
 const hid = r => 'v' + r.v.replace(/\./g, '-');
 /* diff against the previous release; tags are v-prefixed */
@@ -343,16 +493,19 @@ const prevOf = r => { const i = REL.indexOf(r); return i + 1 < REL.length ? REL[
 const diffUrl = r => `https://github.com/vgv/kolbasa/compare/v${prevOf(r)}...v${r.v}`;
 const latest = REL[0];
 const nb = r => r.i.filter(x => x[0] === 'b').length;
-document.getElementById('latest').innerHTML = `${esc(latest.v)} <span>latest</span>`;
-document.getElementById('to').textContent = '→ ' + latest.v;
-
+const latestLink = document.getElementById('latest');
+latestLink.href = '#' + hid(latest);
+document.getElementById('version').textContent = 'v' + latest.v;
+document.getElementById('to').innerHTML = `v${esc(latest.v)} <small>Latest</small>`;
+const search = document.getElementById('search');
+const reset = document.getElementById('reset');
 const state = {from: '', kinds: new Set(), q: ''};
 const fromEl = document.getElementById('from');
 fromEl.innerHTML = '<option value="">All releases</option>' + REL.slice(1).map(r => `<option value="${esc(r.v)}">${esc(r.v)}</option>`).join('') + `<option value="${esc(OLDER)}">${esc(OLDER)} or older</option>`;
 
 
 const chips = document.getElementById('chips');
-chips.innerHTML = ORDER.split('').map(k => `<button class="chip" type="button" data-k="${k}" aria-pressed="false"><i style="background:var(--${{b:'brk',s:'sch',a:'add',c:'mute',f:'ok'}[k]})"></i>${KIND[k][1]}</button>`).join('');
+chips.innerHTML = ORDER.split('').map(k => `<button class="chip" type="button" data-k="${k}" aria-pressed="false" style="--tone:var(--${{b:'brk',s:'sch',a:'add',c:'mute',f:'ok'}[k]})"><i></i>${KIND[k][1]}</button>`).join('');
 const onlyBS = () => state.kinds.size === 2 && state.kinds.has('b') && state.kinds.has('s');
 const syncChips = () => chips.querySelectorAll('.chip').forEach(c => c.setAttribute('aria-pressed', String(state.kinds.has(c.dataset.k))));
 chips.addEventListener('click', e => { const c = e.target.closest('.chip'); if (!c) return; const k = c.dataset.k; state.kinds.has(k) ? state.kinds.delete(k) : state.kinds.add(k); render(); });
@@ -363,36 +516,84 @@ const inRange = r => !state.from || cmp(r.v, state.from) > 0;
 const render = () => {
   syncChips();
   const q = state.q.trim().toLowerCase();
-  let shownRel = 0, shownItems = 0;
+  const shown = [];
   const html = REL.map(r => {
     if (!inRange(r)) return '';
-    const items = r.i.filter(([k, t]) => (!state.kinds.size || state.kinds.has(k)) && (!q || t.toLowerCase().includes(q) || r.v.includes(q)));
-    const headMatch = !q || r.h.toLowerCase().includes(q) || r.v.includes(q);
+    const items = r.i.filter(([k, t]) => (!state.kinds.size || state.kinds.has(k)) && (!q || t.toLowerCase().includes(q) || ('v' + r.v).includes(q)));
+    const headMatch = !q || r.h.toLowerCase().includes(q) || ('v' + r.v).includes(q);
     const filtering = state.kinds.size || q;
     if (filtering && !items.length && !(headMatch && !state.kinds.size)) return '';
-    shownRel++; shownItems += items.length;
+    shown.push(r);
     const b = nb(r);
-    return `<article class="rel" id="${hid(r)}"><div class="rh"><h2><a href="#${hid(r)}">${esc(r.v)}</a></h2><a class="pr" href="${esc(diffUrl(r))}" title="All changes between v${esc(prevOf(r))} and v${esc(r.v)}">changes</a>${b ? `<span class="tag">${b} breaking</span>` : ''}</div><p class="hl">${fmt(r.h, q)}</p>${items.length ? `<ul class="items">${items.map(([k, t]) => `<li class="${KIND[k][0]}"><span class="k ${KIND[k][0]}">${KIND[k][1]}</span><div class="txt">${fmt(t, q)}</div></li>`).join('')}</ul>` : ''}</article>`;
+    return `<article class="rel" id="${hid(r)}">
+      <div class="rh"><h2><a href="#${hid(r)}">v${esc(r.v)}</a></h2>
+        ${r === latest ? '<span class="latest-tag">Latest</span>' : ''}
+        ${b ? `<span class="tag">${b} breaking</span>` : ''}
+        <a class="pr" href="${esc(diffUrl(r))}" title="Compare v${esc(prevOf(r))} with v${esc(r.v)}">View diff <svg class="icon external" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg></a>
+      </div>
+      <p class="hl">${fmt(r.h)}</p>
+      ${items.length ? `<ul class="items">${items.map(([k, t]) => `<li class="${KIND[k][0]}"><span class="k ${KIND[k][0]}">${KIND[k][1]}</span><div class="txt">${fmt(t)}</div></li>`).join('')}</ul>` : ''}
+    </article>`;
   }).join('');
-  document.getElementById('list').innerHTML = html || '<p class="empty">Nothing matches. Clear the search or the filters.</p>';
-  document.getElementById('count').textContent = `${shownRel} ${shownRel === 1 ? 'release' : 'releases'}${state.from ? ' newer than ' + state.from : ''}${state.kinds.size || q ? `, ${shownItems} matching ${shownItems === 1 ? 'entry' : 'entries'}` : ''}`;
-  document.getElementById('rail').innerHTML = REL.map(r => `<a href="#${hid(r)}" class="${inRange(r) ? '' : 'dim'}"><span>${esc(r.v)}</span></a>`).join('');
+  const list = document.getElementById('list');
+  list.innerHTML = html || '<p class="empty">No releases match. Try another search or clear the filters.</p>';
+  if (q) highlight(list, q);
+  const shownRel = shown.length;
+  reset.hidden = !(state.from || state.kinds.size || q);
+  document.getElementById('count').textContent = `${shownRel} ${shownRel === 1 ? 'release' : 'releases'}${state.from ? ' since v' + state.from : ''}`;
+  document.getElementById('rail').innerHTML = shown.map(r => `<a href="#${hid(r)}">v${esc(r.v)}${r === latest ? '<small>Latest</small>' : ''}</a>`).join('');
+  markVersion();
   const rs = REL.filter(inRange), all = rs.flatMap(r => r.i);
   const n = k => all.filter(x => x[0] === k).length;
-  document.getElementById('sum').innerHTML = `<div><b>${rs.length}</b><span>releases</span></div><div class="b"><b>${n('b')}</b><span>breaking</span></div><div class="s"><b>${n('s')}</b><span>schema notes</span></div><div><b>${n('f')}</b><span>fixes</span></div>`;
+  document.getElementById('sum').innerHTML = `<div><b>${rs.length}</b><span>${rs.length === 1 ? 'Release' : 'Releases'}</span></div><div class="b"><b>${n('b')}</b><span>Breaking</span></div><div class="s"><b>${n('s')}</b><span>Schema</span></div><div class="f"><b>${n('f')}</b><span>Fixes</span></div>`;
   const note = document.getElementById('upnote');
-  note.innerHTML = state.from
-    ? (n('b') + n('s') ? `Read the breaking changes before you bump the version. <button type="button" id="onlyb">${onlyBS() ? 'Show all entries' : 'Show only breaking and schema'}</button>` : 'No breaking changes in this range: bump the version.')
-    : 'Pick a version to see only what changed since, and what you need to do.';
+  note.innerHTML = !state.from ? 'Select your current version to see what’s changed since.'
+    : n('b') + n('s') ? `<button type="button" id="onlyb">${onlyBS() ? 'Show all entries' : 'Review breaking changes and schema notes'}</button>`
+    : 'No breaking changes or schema notes in this range.';
   const ob = document.getElementById('onlyb');
-  if (ob) ob.addEventListener('click', () => { const on = !onlyBS(); state.kinds = on ? new Set(['b', 's']) : new Set(); render(); if (on) document.getElementById('list').scrollIntoView(); });
+  if (ob) ob.addEventListener('click', () => {
+    state.kinds = onlyBS() ? new Set() : new Set(['b', 's']);
+    search.value = state.q = '';
+    render();
+    document.getElementById('filters').scrollIntoView();
+  });
 };
-
-fromEl.addEventListener('change', () => { state.from = fromEl.value; try { localStorage.setItem('kolbasa-from', state.from); } catch (e) {} render(); });
-
+const markVersion = () => {
+  const versions = document.querySelectorAll('#rail a');
+  if (!versions.length || !versions[0].offsetWidth) return;
+  let index = 0;
+  document.querySelectorAll('#list article').forEach((el, i) => {
+    if (el.getBoundingClientRect().top < 155) index = i;
+  });
+  const active = versions[index];
+  if (active.hasAttribute('aria-current')) return;
+  document.querySelector('#rail [aria-current]')?.removeAttribute('aria-current');
+  active.setAttribute('aria-current', 'location');
+  const rail = document.querySelector('.rail');
+  if (active.offsetTop < rail.scrollTop || active.offsetTop + active.offsetHeight > rail.scrollTop + rail.clientHeight) {
+    rail.scrollTop = active.offsetTop - rail.clientHeight / 2;
+  }
+};
+window.addEventListener('scroll', markVersion, {passive: true});
+window.addEventListener('resize', markVersion);
+search.addEventListener('input', () => { state.q = search.value; render(); });
+const remember = () => { try { localStorage.setItem('kolbasa-from', state.from); } catch (e) {} };
+fromEl.addEventListener('change', () => { state.from = fromEl.value; remember(); render(); });
+const clearFilters = () => {
+  state.kinds.clear();
+  search.value = state.q = fromEl.value = state.from = '';
+  render();
+};
+reset.addEventListener('click', () => { clearFilters(); remember(); });
+latestLink.addEventListener('click', () => { if (!document.getElementById(hid(latest))) clearFilters(); });
 try { const f = localStorage.getItem('kolbasa-from'); if (f && [...fromEl.options].some(o => o.value === f)) { state.from = f; fromEl.value = f; } } catch (e) {}
 render();
-const goHash = () => { const el = location.hash && document.getElementById(location.hash.slice(1)); if (el) el.scrollIntoView(); };
+const goHash = () => {
+  const id = location.hash.slice(1);
+  if (!id) return;
+  if (!document.getElementById(id) && REL.some(r => hid(r) === id)) clearFilters();
+  document.getElementById(id)?.scrollIntoView();
+};
 window.addEventListener('hashchange', goHash); goHash();
 }
 </script>
