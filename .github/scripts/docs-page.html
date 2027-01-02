@@ -63,7 +63,7 @@ footer .end{margin-left:auto}
 @media(max-width:1020px){
   nav .wrap{height:64px;gap:12px}
   .gh{margin-left:auto}
-  .menu{display:flex;width:40px;height:40px;order:1}
+  .menu{display:flex;align-items:center;width:40px;height:40px;order:1}
   .menu[aria-expanded=false] .x,.menu[aria-expanded=true] .menu-icon{display:none}
   .links{display:none;position:absolute;inset:100% 0 auto;max-height:calc(100dvh - 64px);overflow:auto;background:var(--band);border-block:1px solid #263957;padding:10px 5vw 16px;box-shadow:0 20px 30px #03091840}
   .links a{display:block;padding:11px 0}
@@ -208,6 +208,7 @@ pre{tab-size:4}pre[hidden]{display:none}
 .diagram-toggle:hover{background:var(--soft);color:var(--ink)}
 .diagram.fit svg{min-width:0!important}
 .diagram svg{width:100%;min-width:0;height:auto;display:block}
+.diagram-toggle .icon{width:1.2em;height:1.2em}
 .dg-l{fill:none;stroke:var(--mute);stroke-width:1.5;stroke-linecap:square}.dg-l.bad{stroke:var(--bad)}.dg-l.ok{stroke:var(--ok)}
 .dg-h{fill:var(--mute)}.dg-h.bad{fill:var(--bad)}.dg-h.ok{fill:var(--ok)}
 .dg-b{fill:var(--soft)}
