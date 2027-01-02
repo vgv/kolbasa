@@ -10,7 +10,7 @@
 * PostgreSQL as a persistent storage
 * Message deduplication
 * Message send delay (initial delay before message will be visible to consumers)
-* Message visibility timeout (delay before consumed but not deleted message will be visible to another consumers)
+* Message visibility timeout (delay before consumed but not deleted message will be visible to other consumers)
 * Configurable amount of receive attempts
 * Ability to receive messages filtered by one or more meta-fields (like `user_id=42 and event_type=PAGE_VIEW`)
 * Ability to receive messages sorted by one or more meta-fields (like `priority desc, registration_date asc`)
@@ -90,13 +90,13 @@ be launched from the IDE or Gradle.
 The preferred way to run the examples is to use an IDE (like IntelliJ IDEA), as you can not only run the examples, but also
 modify them, set breakpoints, and see how everything goes step by step. But you can also run the examples from Gradle.
 
-To run from Gradle, you need to execute the command 
+To run from Gradle, you need to execute the command
 
 `./gradlew example -Pname=FilterExample -Plang=kotlin`
 
 where `name` is the name of the file from the [examples](examples/src/main/kotlin/kolbasa/example) folder and `lang` is `java` or `kotlin`.
 
-Examples needs to have a working PostgreSQL instance to run and here you have two options:
+Examples need to have a working PostgreSQL instance to run and here you have two options:
 1) The default (and easiest) way – just have running Docker on your machine. All examples will use Docker to start PostgreSQL instance.
 2) If you don't want to or can't use Docker, you have a second option – use a real PostgreSQL installation.
 File [ExamplesDataSourceProvider](examples/src/main/kotlin/kolbasa/example/ExamplesDataSourceProvider.kt) is the place where you can specify
@@ -182,7 +182,7 @@ in any way, and you just want to send as many messages as possible to the queue
 
 However, Kolbasa does not send all messages to the queue one by one, this is very bad for performance. The library sends
 messages to the queue in [chunks](kolbasa/src/main/kotlin/kolbasa/producer/SendOptions.kt) and all errors are processed along the
-boundary of these chunks, so if a specific chunk contains a invalid message, the entire chunk will be discarded.
+boundary of these chunks, so if a specific chunk contains an invalid message, the entire chunk will be discarded.
 
 The easiest way to show the difference between these approaches is with pictures.
 In the example below, we send 6 messages with `chunkSize=2` and one poison message. It turns out, three chunks, one of
@@ -218,7 +218,7 @@ solution is to postpone this task and calculate this heavy data in the backgroun
 queue the task like "Customer with id=NNN was registered". However, if the customer registration failed due to
 non-unique email (for example), we do not want this task to appear in the queue at all.
 
-We want the sending of the message to the queue to be commited (or rolled back) along with the request for user registration.
+We want the sending of the message to the queue to be committed (or rolled back) along with the request for user registration.
 New record in the `customer` table and the new message in the queue or nothing at all.
 
 To do this, we need to use special [ConnectionAwareDatabaseProducer](kolbasa/src/main/kotlin/kolbasa/producer/connection/ConnectionAwareDatabaseProducer.kt)

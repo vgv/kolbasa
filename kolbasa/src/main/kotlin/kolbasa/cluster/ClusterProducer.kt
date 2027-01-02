@@ -21,7 +21,8 @@ import java.util.concurrent.CompletableFuture
  * One `send()` call goes to one node, so a batch of messages that must land together must share a shard. If the
  * node that owns the shard is not part of the cluster at that moment, the messages are written to another node
  * instead of being lost. No consumer receives them there, because a consumer reads only the shards its node owns.
- * They stay there: kolbasa has no procedure yet to move them to the node that owns their shard.
+ * They stay there until an operator migrates their shard to a node of the cluster: a migration collects the messages
+ * of a shard from all nodes.
  *
  * This class is a thin wrapper around a [Cluster]: it holds no connections of its own and creates a plain
  * [DatabaseProducer][kolbasa.producer.datasource.DatabaseProducer] per node behind the scenes. Creating one is

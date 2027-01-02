@@ -32,4 +32,10 @@ enum class ClusterCheck {
      * [ClusterAdmin.checkShardMap]
      */
     SHARD_MAP,
+
+    /**
+     * Messages that are not on the node of their shard, so no consumer receives them, see
+     * [ClusterAdmin.checkMisplacedMessages]
+     */
+    MISPLACED_MESSAGES,
 }

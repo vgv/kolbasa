@@ -3,14 +3,13 @@ package kolbasa.butcher
 import com.github.ajalt.mordant.rendering.AnsiLevel
 import com.github.ajalt.mordant.terminal.Terminal
 import com.github.ajalt.mordant.terminal.TerminalRecorder
-import io.mockk.mockk
+import kolbasa.cluster.admin.MoveBatchResult
 import kolbasa.cluster.admin.ShardDiff
 import kolbasa.cluster.admin.ShardOwnership
 import kolbasa.producer.ShardId
 import kolbasa.schema.NodeId
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import javax.sql.DataSource
 
 class RebalanceProgressCallbackTest {
 
@@ -20,7 +19,7 @@ class RebalanceProgressCallbackTest {
 
     @Test
     fun testRoundHeaderNamesEveryTargetAndWhatIsLeft() {
-        callback.rebalanceRoundStart(
+        callback.rebalanceRoundStarted(
             round = 3,
             moves = mapOf(NodeId("node-03") to shards(0, 1, 2), NodeId("node-02") to shards(3, 4)),
             shardsLeftToMove = 1_282
@@ -35,9 +34,9 @@ class RebalanceProgressCallbackTest {
 
     @Test
     fun testStepsPrintCountsAndNotShards() {
-        callback.rebalanceRoundStart(1, mapOf(NodeId("node-02") to shards(0, 1)), shardsLeftToMove = 2)
-        callback.prepareSuccessful(shards(0, 1), NodeId("node-02"), diffs(0, 1))
-        callback.finalizeSuccessful(diffs(0, 1))
+        callback.rebalanceRoundStarted(1, mapOf(NodeId("node-02") to shards(0, 1)), shardsLeftToMove = 2)
+        callback.prepareFinished(shards(0, 1), NodeId("node-02"), diffs(0, 1))
+        callback.finalizeFinished(diffs(0, 1))
         callback.rebalanceFinished(rounds = 1, shardsMoved = 2)
 
         val output = recorder.stdout()
@@ -50,10 +49,15 @@ class RebalanceProgressCallbackTest {
 
     @Test
     fun testCopyingRowsPrintsTheSameAsByHand() {
-        val from = mockk<DataSource>(relaxed = true)
-        val to = mockk<DataSource>(relaxed = true)
+        val batch = MoveBatchResult(
+            rowsMoved = 1_000,
+            newIds = emptyMap(),
+            droppedDuplicates = emptyList(),
+            tableRowsMoved = 10_000L,
+            totalRowsMoved = 10_200_200L
+        )
 
-        callback.moveNextBatch("q_orders", from, to, 1_000, 10_000L, 10_200_200L)
+        callback.tableMoveProgress("q_orders", NodeId("node-01"), NodeId("node-02"), batch)
 
         assertTrue(
             recorder.stdout().contains("q_orders: moved 1,000 rows, table: 10,000 rows, total: 10,200,200 rows"),

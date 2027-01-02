@@ -1,8 +1,10 @@
 package kolbasa.cluster.admin
 
+import kolbasa.producer.Id
 import kolbasa.producer.ShardId
 import kolbasa.schema.IdSchema
 import kolbasa.schema.NodeId
+import java.time.Duration
 
 /**
  * Everything butcher refuses to do, as an exception with a message
@@ -121,10 +123,56 @@ sealed class ClusterOperationException(override val message: String) : RuntimeEx
         "There is no shard map on any node. Initialize the cluster first"
     )
 
+    /**
+     * Some rows of the migrating shards stayed locked by another transaction, so the move could not take them
+     *
+     * Nothing is lost: the rows are still on their source nodes and the shards are still migrating. Move the data
+     * again once the lock is gone, then finalize.
+     *
+     * @property lockedRows the tables that still have such rows, by the source node that holds them
+     * @property waited how long the move waited for them
+     */
+    class LockedRowsException(
+        val lockedRows: Map<NodeId, List<String>>,
+        val waited: Duration
+    ) : ClusterOperationException(lockedRowsMessage(lockedRows, waited))
+
+    /**
+     * Some rows found no free id on the target node: messages that are already there have the next ids of the table
+     *
+     * Nothing is lost: the rows are still on the source node and the shards are still migrating.
+     *
+     * @property tableName the table of the rows
+     * @property sourceNode the node that holds the rows
+     * @property targetNode the node that has no free id for them
+     * @property ids the ids of the rows on [sourceNode]
+     */
+    class NoFreeIdException(
+        val tableName: String,
+        val sourceNode: NodeId,
+        val targetNode: NodeId,
+        val ids: List<Id>
+    ) : ClusterOperationException(
+        "${ids.size} row(s) of $tableName on ${sourceNode.id} found no free id on ${targetNode.id}: messages that " +
+            "are already there have the next ids of the table. The shards are still migrating and nothing is lost"
+    )
+
     class ShardsAlreadyInitializedException(
         val shards: List<ShardId>
     ) : ClusterOperationException(
         "Shard(s) ${shards.sorted().joinToString(separator = ", ") { it.id.toString() }} have a node already. " +
             "Initializing gives a node only to a shard that has none: to change the node of a shard, migrate it"
     )
+}
+
+private fun lockedRowsMessage(lockedRows: Map<NodeId, List<String>>, waited: Duration): String {
+    val places = mutableListOf<String>()
+    for ((node, tableNames) in lockedRows) {
+        val tables = tableNames.joinToString(separator = ", ")
+        places += "$tables on ${node.id}"
+    }
+
+    return "Rows of the migrating shards stayed locked for ${waited.toSeconds()} s and were not moved: " +
+        places.joinToString(separator = "; ") + ". Another data move may be running, or an open transaction holds " +
+        "them. The shards are still migrating and nothing is lost: move the data again, then finalize"
 }

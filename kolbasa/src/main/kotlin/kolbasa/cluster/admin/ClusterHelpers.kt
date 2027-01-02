@@ -16,7 +16,7 @@ import java.util.*
 import javax.sql.DataSource
 
 internal data class SourceAndTargetNodes(
-    val sourceNodes: List<DataSource>,
+    val sourceNodes: Map<NodeId, DataSource>,
     val targetNode: DataSource
 )
 
@@ -344,13 +344,13 @@ internal object ClusterHelpers {
     }
 
     fun splitNodes(nodes: SortedMap<Node, DataSource>, targetNodeId: NodeId): SourceAndTargetNodes {
-        val sourceNodes = mutableListOf<DataSource>()
+        val sourceNodes = linkedMapOf<NodeId, DataSource>()
         var targetNode: DataSource? = null
         for ((node, dataSource) in nodes) {
             if (node.id == targetNodeId) {
                 targetNode = dataSource
             } else {
-                sourceNodes += dataSource
+                sourceNodes[node.id] = dataSource
             }
         }
 
@@ -474,7 +474,7 @@ internal object ClusterHelpers {
     private const val MAX_REPORTED_CAUSES = 3
 
     /**
-     * How many tables one statement of [anyRow] looks into
+     * How many tables one statement of [anyRow] and of the misplaced messages check looks into
      */
-    private const val TABLES_PER_STATEMENT = 500
+    const val TABLES_PER_STATEMENT = 500
 }

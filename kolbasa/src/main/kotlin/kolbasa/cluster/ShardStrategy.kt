@@ -24,7 +24,7 @@ import java.time.Duration
  * ## Usage Example
  *
  * ```kotlin
- * // Spread every message over the cluster
+ * // Spread the send() calls over the cluster
  * val spreading = ClusterProducer(cluster, shardStrategy = ShardStrategy.Random)
  *
  * // Or keep the messages of one thread together for five minutes at a time
@@ -64,10 +64,10 @@ sealed class ShardStrategy {
     abstract fun getShard(): Int
 
     /**
-     * A new random shard for every message.
+     * A new random shard for every `send()` call.
      *
-     * This spreads the load over the cluster as evenly as it can. Messages sent one after another usually land on
-     * different nodes, so nothing is co-located.
+     * All messages of one call get the same shard. This spreads the load over the cluster as evenly as it can: calls
+     * made one after another usually go to different nodes, so their messages are not co-located.
      */
     object Random : ShardStrategy() {
         override fun getShard(): Int = Shard.randomShard()

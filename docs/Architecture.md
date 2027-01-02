@@ -122,17 +122,17 @@ Each meta-field becomes a column named `meta_<snake_case_name>` — the field na
 snake_case. So `merchant_id` → `meta_merchant_id`, and a field declared as `merchantId` would also become `meta_merchant_id`. The
 column's SQL type follows the field type:
 
-| Factory | SQL type |
+| `MetaField` factory | SQL type |
 |---|---|
-| `byte`, `short` | `smallint` |
-| `int` | `int` |
-| `long` | `bigint` |
-| `boolean` | `boolean` |
-| `float` | `real` |
-| `double` | `double precision` |
-| `string` | `varchar(8192)` |
-| `bigInteger`, `bigDecimal` | `numeric` |
-| `instant` | `timestamptz` |
+| `ofByte`, `ofShort` | `smallint` |
+| `ofInt` | `int` |
+| `ofLong` | `bigint` |
+| `ofBoolean` | `boolean` |
+| `ofFloat` | `real` |
+| `ofDouble` | `double precision` |
+| `ofString` | `varchar(8192)` |
+| `ofBigInteger`, `ofBigDecimal` | `numeric` |
+| `ofInstant` | `timestamptz` |
 
 So the `orders` queue gains three columns beyond the standard set: `meta_merchant_id bigint`, `meta_priority int`, and
 `meta_dedup_key varchar(8192)`.
@@ -150,36 +150,39 @@ create table if not exists q_orders(
     opentelemetry      varchar(1024)[],
     trace_context      varchar[],
     shard              int          not null default 0,
-    created_at         timestamp    not null default statement_timestamp(),
-    scheduled_at       timestamp    not null default clock_timestamp(),
-    processing_at      timestamp,
+    created_at         timestamptz  not null default statement_timestamp(),
+    scheduled_at       timestamptz  not null default clock_timestamp(),
+    processing_at      timestamptz,
     producer           varchar(256),
     consumer           varchar(256),
-    remaining_attempts int          not null,
+    remaining_attempts int          not null default 5, -- QueueOptions.defaultAttempts
+    -- payload
+    data               bytea        not null,
     -- meta-field columns
     meta_merchant_id   bigint,
     meta_priority      int,
-    meta_dedup_key     varchar(8192),
-    -- payload
-    data               bytea        not null
+    meta_dedup_key     varchar(8192)
 );
 ```
 
-The first eleven columns are the same for *every* kolbasa queue. The three `meta_*` columns are specific to this queue's
-meta-fields, and the `data` column's type (`bytea` here) is whatever payload type the queue declared.
+This is the result. Kolbasa gets there in several statements: a `create table`, then an `alter table` for every meta-field and
+for the default of `remaining_attempts`.
+
+The first eleven columns are the same for *every* kolbasa queue. The `data` column's type (`bytea` here) is whatever payload
+type the queue declared, and the three `meta_*` columns are specific to this queue's meta-fields.
 
 Column by column:
 
 | Column | Type | What it stores |
 |---|---|---|
-| `id` | `bigint` identity | Per-node-unique message identifier. The identity range (`minvalue`/`maxvalue`) is bounded to this node's id range — see [Message IDs.md](Message%20IDs.md). |
+| `id` | `bigint` identity | The message identifier, unique within the queue, on all nodes of a cluster. The identity range (`minvalue`/`maxvalue`) is bounded to this node's id range — see [Message IDs.md](Message%20IDs.md). |
 | `uc` | `int` | Internal bookkeeping used to map per-message send results; carries no queue meaning, safe to ignore. |
 | `opentelemetry` | `varchar(1024)[]` | The old column for the trace context, replaced by `trace_context`. Kolbasa no longer writes or reads it. It stays only for the older releases that still write it, and will be removed. |
 | `trace_context` | `varchar[]` | The trace context of the send, for trace propagation, stored as a flat `[key1, val1, key2, val2, …]` array with no length limit. Populated only when tracing is on, for example with `kolbasa-opentelemetry`. |
 | `shard` | `int` | The message's shard (0–1023), used to route messages across nodes in a cluster. In standalone mode every row defaults to shard `0`, but the column always exists — see [Cluster architecture.md](Cluster%20architecture.md#shards). |
-| `created_at` | `timestamp` | When the row was inserted (`statement_timestamp()` default). Never changes. |
-| `scheduled_at` | `timestamp` | When the message next becomes visible to consumers. Drives delay and visibility-timeout — see [How states are stored](#how-states-are-stored). Defaults to `clock_timestamp()` (immediately visible) on every queue, so a bare hand-written `INSERT` is valid. |
-| `processing_at` | `timestamp` | When the message was last taken for processing. `NULL` until first received. |
+| `created_at` | `timestamptz` | When the row was inserted (`statement_timestamp()` default). Never changes. |
+| `scheduled_at` | `timestamptz` | When the message next becomes visible to consumers. Drives delay and visibility-timeout — see [How states are stored](#how-states-are-stored). Defaults to `clock_timestamp()` (immediately visible) on every queue, so a bare hand-written `INSERT` is valid. |
+| `processing_at` | `timestamptz` | When the message was last taken for processing. `NULL` until first received. |
 | `producer` | `varchar(256)` | Optional producer name, for debugging. Write-only — never returned on receive. |
 | `consumer` | `varchar(256)` | Optional consumer name, for debugging. Write-only. |
 | `remaining_attempts` | `int` | How many processing attempts remain. Decremented on each receive; at `0` the message is dead. |
@@ -221,7 +224,7 @@ Consumers filter and order on meta-fields with a small type-safe DSL — `filter
 ```kotlin
 import kolbasa.consumer.filter.Filter.eq
 import kolbasa.consumer.filter.Filter.greaterEq
-import kolbasa.consumer.order.Order.desc
+import kolbasa.consumer.order.Order.Companion.desc
 
 consumer.receive(
     orders,
@@ -235,12 +238,20 @@ consumer.receive(
 ```
 
 The available filter conditions are `eq`, `neq`, `greater`, `greaterEq`, `less`, `lessEq`, `between`, `mod` (integer fields),
-`like` (strings), `oneOf`, `isNull`, `isNotNull`. Conditions combine with `and` / `or` / `not`, which are members of `Condition` (`a and b` and `!a` in 
-Kotlin; `a.and(b)` and `a.not()` in Java). For an expression the DSL doesn't cover, `nativeSql` takes a raw SQL pattern 
-referencing your meta-fields (use with care — it is not type-safe).
+`like` (strings), `oneOf`, `isNull`, `isNotNull`. Conditions combine with `and` / `or` / `not`, which are members of 
+`Condition` (`a and b` and `!a` in Kotlin; `a.and(b)` and `a.not()` in Java). For an expression the DSL doesn't cover, 
+`nativeSql` takes a raw SQL pattern referencing your meta-fields (use with care — it is not type-safe).
 
-For ordering, each meta-field exposes `asc()` and `desc()`; pass a list to order by several fields. By default, messages are
-returned oldest-visible-first (by `scheduled_at`); an explicit `order` overrides that within the visible set.
+For ordering, each meta-field exposes `asc()` and `desc()`. To order by several fields, join them with `then`:
+`PRIORITY.desc() then MERCHANT_ID.asc()`. Kolbasa always adds `scheduled_at` as the last sort key. So without an `order`, and
+among messages with equal values, the oldest visible message comes first.
+
+A message without a value is `NULL` in that column, and PostgreSQL puts `NULL` first in `desc()` and last in `asc()`. The
+variants `descNullsLast()` and `ascNullsFirst()` change that, but PostgreSQL can't use the field's index for such an order: the
+index keeps `NULL` after all values, so reading it forwards gives `asc()`, and backwards gives `desc()`.
+
+On a long queue an `order` has a price. Since PostgreSQL 13, `asc()` and `desc()` use the index of the field. PostgreSQL 10–12,
+and the two variants above on any version, read and sort all visible messages on every receive.
 
 Filtering and sorting are only meaningful on fields with an index (`SEARCH` or one of the unique options).
 
@@ -274,15 +285,17 @@ A message moves through a small set of states. This is the 30-second version; th
 semantics and uniqueness scopes — is in [Message state transitions.md](Message%20state%20transitions.md).
 
 ```
-                                                                          ┌────────────────────> DEAD
+                                                                          ┌────────────────────> DEAD ──sweep──> DLQ *
                                                                           │ (no attempts left)
                                                                           │
- ● ───────────> SCHEDULED ─────────────────> READY ─────────────────> IN_FLIGHT ─────────────────> COMPLETED
+ ● ───────────> SCHEDULED ─────────────────> READY ─────────────────> IN_FLIGHT ─────────────────> COMPLETED ──> Archive Queue *
      send()                (delay expired)            ↑   receive()       │         delete()
                                                       │                   │
                                                       │                   │ (timeout)
                                                       └───── RETRY <──────┘
 ```
+
+`*` If the queue has a [DLQ](#dlq--dead-letter-queue) or an [Archive Queue](#archive-queues). Without one, the message is deleted.
 
 | State | Meaning |
 |---|---|
@@ -404,7 +417,7 @@ What happens to the *other* chunks is governed by `PartialInsert`:
 | `PartialInsert` | On a failing chunk | Use when |
 |---|---|---|
 | `PROHIBITED` | The entire `send()` fails — no message is inserted, even from clean chunks. | All-or-nothing sends. |
-| `UNTIL_FIRST_FAILURE` | Insert chunks up to the first failing one, then stop; later chunks are not sent. | You need to preserve causal ordering. |
+| `UNTIL_FIRST_FAILURE` (default) | Insert chunks up to the first failing one, then stop; later chunks are not sent. | You need to preserve causal ordering. |
 | `INSERT_AS_MANY_AS_POSSIBLE` | Skip only the failing chunk(s); insert every other chunk. | Messages are independent and you want to land as many as possible. |
 
 For example, sending 10,000 messages with `chunkSize = 1000` where message 6,500 is invalid: `PROHIBITED` inserts 0,
@@ -441,8 +454,8 @@ probabilistic, the move happens *eventually*, not at the instant of death.
   unique constraints or search indexes).
 - **Provenance columns are added**, capturing the original message's identity and timing as of the moment it died:
   `meta_original_id_dlq`, `meta_original_created_at_dlq`, `meta_original_processing_at_dlq`, `meta_original_scheduled_at_dlq`
-  (timestamps stored as epoch-millis `bigint`). The DLQ row gets its own fresh `id`; these columns let you trace it back to the
-  source message.
+  (the id is a `bigint`, the timestamps are `timestamptz`). The DLQ row gets its own fresh `id`; these columns let you trace it
+  back to the source message.
 
 The companion queue is configured for storage, not processing: zero delay and effectively unlimited attempts, so DLQ messages
 don't themselves "expire" or cascade into another DLQ.
@@ -622,7 +635,7 @@ try {
 ```
 
 Mutator and Inspector have `ConnectionAware*` variants too, so any mix of roles can be chained onto one connection to build a
-fully transactional pipeline. The `Database*` variants in the table below are simply the convenience case where kolbasa opens and
+fully transactional pipeline. The `Database*` variants in the table above are simply the convenience case where kolbasa opens and
 commits the transaction for you.
 
 ### Producer
@@ -636,8 +649,9 @@ inserts](#batching-and-partial-inserts)).
 ### Consumer
 
 Receives messages with `receive()` — the atomic claim described in [How states are stored](#how-states-are-stored) — optionally
-filtered and ordered by meta-fields. After processing, `delete()` acknowledges a message (removing it, or archiving it). Not
-deleting before the visibility timeout elapses causes the message to reappear as RETRY.
+filtered and ordered by meta-fields. The meta-fields themselves are not read by default, and `message.meta` is empty: set
+`ReceiveOptions.readMetadata` to `true` to get them. After processing, `delete()` acknowledges a message (removing it, or
+archiving it). Not deleting before the visibility timeout elapses causes the message to reappear as RETRY.
 
 ### Mutator
 
@@ -661,7 +675,7 @@ methods:
 | Method | Returns | Notes |
 |---|---|---|
 | `count(queue, options)` | `Messages` — per-state counts (`scheduled`, `ready`, `inFlight`, `retry`, `dead`) | **Approximate.** Designed to be called often (e.g. once a minute for metrics). |
-| `distinctValues(queue, metaField, limit, options)` | map of a meta-field's distinct values → counts | **Approximate.** E.g. "which tenants/shards have pending messages." |
+| `distinctValues(queue, metaField, limit, options)` | map of a meta-field's distinct values → counts | **Approximate.** E.g. "which tenants have messages in the queue." |
 | `messageAge(queue)` | `MessageAge` — age of the oldest, newest, and oldest *ready* message | Useful for lag/backlog alerting. |
 | `size(queue)` | total table size in bytes (incl. indexes, TOAST) | Fast and independent of row count. |
 | `isEmpty(queue)` | `true` if the queue has no messages in any state | Fast — stops at the first row. |
@@ -826,17 +840,25 @@ classes are ordinary per-instance options you construct and pass to a specific q
 
 | Class | Configures | Key fields |
 |---|---|---|
-| `Kolbasa` (object) | Process-wide defaults | `sweepConfig`, `asyncExecutor`, `metricsConfig`, `tracing` |
+| `Kolbasa` (object) | Process-wide defaults | `sweepConfig`, `asyncExecutor`, `metricsConfig`, `tracing`, `sqlDumpConfig` |
 | `QueueOptions` | A queue's defaults | `defaultDelay`, `defaultAttempts` (5), `defaultVisibilityTimeout` (60s), `dlqOptions`, `archiveQueueOptions`, `sqlPutFunction` |
 | `DlqOptions` | DLQ retention | `retention` (30d), `maxMessages` |
 | `ArchiveQueueOptions` | Archive retention | `retention` (30d), `maxMessages` |
 | `ProducerOptions` | A producer's defaults | `delay`, `attempts`, `producer`, `deduplicationMode`, `chunkSize` (500), `partialInsert`, `asyncExecutor`, `tracing`, `metricsConfig` |
-| `SendOptions` | One `send()` call | per-call overrides of the producer options, plus `shard` |
+| `SendOptions` | One `send()` call | per-call overrides of the producer options, except `tracing` and `metricsConfig`, plus `shard` |
 | `MessageOptions` | One message | per-message `delay`, `attempts` |
-| `ConsumerOptions` | A consumer's defaults | `consumer`, `visibilityTimeout`, `tracing`, `metricsConfig` |
-| `ReceiveOptions` | One `receive()` call | `consumer`, `filter`, `order`, `visibilityTimeout`, `readMetadata` |
-| `MutatorOptions` | A mutator | `maxMutatedMessagesKeepInMemory` (100), `asyncExecutor`, `tracing`, `metricsConfig` |
+| `ConsumerOptions` | A consumer's defaults | `consumer`, `visibilityTimeout`, `readErrorHandler`, `tracing`, `metricsConfig` |
+| `ReceiveOptions` | One `receive()` call | `consumer`, `filter`, `order`, `visibilityTimeout`, `readMetadata` (false) |
+| `MutatorOptions` | A mutator | `maxMutatedMessagesKeepInMemory` (100), `asyncExecutor`, `metricsConfig` |
+| `CountOptions` | One `count()` call of an inspector | `samplePercent`, `filter` |
+| `DistinctValuesOptions` | One `distinctValues()` call | `samplePercent`, `filter`, `order` |
+| `QueueWorkerOptions` | A `QueueWorker` | `threads` (1), `maxBatchesBeforePause`, `successPause` (5s), `errorPause` (5s), `maxErrorPause` (1m), `stopTimeout` (30s), `errorHandler`, `threadFactory` |
+| `QueueProcessorOptions` | A `QueueProcessor` | `receiveLimit` (10), `receiveOptions`, `errorHandler` |
+| `QueuePipeOptions` | A `QueuePipe` | `receiveLimit` (10, for `asIs` 100), `receiveOptions`, `errorHandler` |
+| `ClusterTopologyUpdaterOptions` | The topology updates of a cluster | `interval` (1m), `executor`, `errorHandler` |
 | `SweepConfig` | Sweep behavior | `probability` (0.0001), `maxMessages` (10,000) |
+| `MetricsConfig` | Metrics, see [Metrics.md](Metrics.md) | `registry` |
+| `SqlDumpConfig` | SQL dump, see [SQL dump.md](SQL%20dump.md) | `enabled` (false), `writer`, `queues` |
 
 ### The override hierarchy
 

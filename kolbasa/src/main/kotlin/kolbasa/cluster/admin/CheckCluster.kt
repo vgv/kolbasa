@@ -1,6 +1,7 @@
 package kolbasa.cluster.admin
 
 import kolbasa.cluster.admin.check.MigrationState
+import kolbasa.cluster.admin.check.MisplacedMessages
 import kolbasa.cluster.admin.check.OrphanTables
 import kolbasa.cluster.admin.check.SchemaConsistency
 import kolbasa.cluster.admin.check.ShardBalance
@@ -23,6 +24,7 @@ internal fun checkCluster(dataSources: Map<NodeId, DataSource>, checks: Set<Clus
     var orphanTables: OrphanTablesResult? = null
     var migrationState: MigrationStateResult? = null
     var shardMap: ShardMapResult? = null
+    var misplacedMessages: MisplacedMessagesResult? = null
 
     for (check in checks) {
         when (check) {
@@ -31,8 +33,9 @@ internal fun checkCluster(dataSources: Map<NodeId, DataSource>, checks: Set<Clus
             ClusterCheck.ORPHAN_TABLES -> orphanTables = OrphanTables.check(dataSources)
             ClusterCheck.MIGRATION_STATE -> migrationState = MigrationState.check(dataSources)
             ClusterCheck.SHARD_MAP -> shardMap = ShardMapState.check(dataSources)
+            ClusterCheck.MISPLACED_MESSAGES -> misplacedMessages = MisplacedMessages.check(dataSources)
         }
     }
 
-    return CheckResult(shardBalance, schemaConsistency, orphanTables, migrationState, shardMap)
+    return CheckResult(shardBalance, schemaConsistency, orphanTables, migrationState, shardMap, misplacedMessages)
 }

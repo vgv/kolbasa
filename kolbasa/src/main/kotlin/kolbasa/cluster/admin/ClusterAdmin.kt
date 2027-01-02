@@ -1,6 +1,7 @@
 package kolbasa.cluster.admin
 
 import kolbasa.cluster.admin.check.MigrationState
+import kolbasa.cluster.admin.check.MisplacedMessages
 import kolbasa.cluster.admin.check.OrphanTables
 import kolbasa.cluster.admin.check.SchemaConsistency
 import kolbasa.cluster.admin.check.ShardBalance
@@ -99,6 +100,17 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
     fun checkShardMap(): ShardMapResult {
         ClusterHelpers.checkReachable(nodes)
         return ShardMapState.check(nodes)
+    }
+
+    /**
+     * Reports messages that are not on the node of their shard, so no consumer receives them
+     *
+     * It looks into every queue, dead letter queue and archive of every node. Changes nothing, and finds nothing in a
+     * cluster that has no shard map yet.
+     */
+    fun checkMisplacedMessages(): MisplacedMessagesResult {
+        ClusterHelpers.checkReachable(nodes)
+        return MisplacedMessages.check(nodes)
     }
 
     // -------------------------------------------------------------------------------------------
@@ -314,6 +326,10 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
      * @throws ClusterOperationException.IncompleteShardMapException if the shard map is not complete, see
      * [initShards] and [syncShards]
      * @throws ClusterOperationException.MigrationAlreadyInFlightException if a shard is already migrating
+     * @throws ClusterOperationException.LockedRowsException if rows of the migrating shards stay locked by another
+     * transaction for a minute. Nothing is lost, the shards are still migrating
+     * @throws ClusterOperationException.NoFreeIdException if rows find no free id on the target node: messages that are
+     * already there have the next ids of the table. Nothing is lost, the shards are still migrating
      */
     @JvmOverloads
     fun rebalanceCluster(shardsPerRound: Int, progress: ProgressCallback = ProgressCallback.Ignore) {
@@ -367,6 +383,10 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
      * @throws ClusterOperationException.IncompleteShardMapException if the shard map is not complete, see
      * [initShards] and [syncShards]
      * @throws ClusterOperationException.MigrationAlreadyInFlightException if a shard is already migrating
+     * @throws ClusterOperationException.LockedRowsException if rows of the migrating shards stay locked by another
+     * transaction for a minute. Nothing is lost, the shards are still migrating
+     * @throws ClusterOperationException.NoFreeIdException if rows find no free id on the target node: messages that are
+     * already there have the next ids of the table. Nothing is lost, the shards are still migrating
      */
     @JvmOverloads
     fun drainNodes(
@@ -384,8 +404,8 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
     /**
      * Marks [shards] as migrating to [target], the first of the three migration steps
      *
-     * After this the shards are still consumed from where their data is, but new messages are produced to
-     * [target]. No data is moved yet – that is [moveData].
+     * After this new messages of the shards are produced to [target], and no node consumes the shards until
+     * [finalizeMigration]. No data is moved yet – that is [moveData].
      *
      * @throws ClusterOperationException.ShardsNotInitializedException if there is no shard map on any node, see
      * [initCluster]
@@ -405,12 +425,20 @@ class ClusterAdmin(private val nodes: Map<NodeId, DataSource>) {
     /**
      * Copies the rows of every migrating shard to the node that is taking it over, the second migration step
      *
-     * Safe to re-run after an interruption: rows already copied are skipped rather than duplicated.
+     * Safe to re-run after an interruption: rows already copied are skipped rather than duplicated. A row that duplicates
+     * a live message of the target node by a unique meta field is dropped, and [progress] gets its id in
+     * [MoveBatchResult.droppedDuplicates]. A row whose id a different message of the target node already has gets a
+     * new id, and [progress] gets both ids in [MoveBatchResult.newIds]. Such a row can be copied twice if the move is
+     * interrupted at the wrong moment: then the target node has it under two new ids.
      *
      * @throws ClusterOperationException.ShardsNotInitializedException if there is no shard map on any node, see
      * [initCluster]
      * @throws ClusterOperationException.IncompleteShardMapException if the shard map is not complete, see
      * [initShards] and [syncShards]
+     * @throws ClusterOperationException.LockedRowsException if rows of the migrating shards stay locked by another
+     * transaction for a minute. Nothing is lost, the shards are still migrating
+     * @throws ClusterOperationException.NoFreeIdException if rows find no free id on the target node: messages that are
+     * already there have the next ids of the table. Nothing is lost, the shards are still migrating
      */
     @JvmOverloads
     fun moveData(

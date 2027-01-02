@@ -217,7 +217,7 @@ internal class RebalanceKtTest : AbstractPostgreSQLTest() {
         var finishedRounds = -1
         var shardsMoved = -1
 
-        override fun rebalanceRoundStart(round: Int, moves: Map<NodeId, List<ShardId>>, shardsLeftToMove: Int) {
+        override fun rebalanceRoundStarted(round: Int, moves: Map<NodeId, List<ShardId>>, shardsLeftToMove: Int) {
             assertEquals(rounds.size + 1, round, "rounds are counted from one, without gaps")
             rounds += moves
             this.shardsLeftToMove += shardsLeftToMove

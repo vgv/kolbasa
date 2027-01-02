@@ -1,8 +1,10 @@
 package kolbasa.schema
 
 import kolbasa.utils.JdbcHelpers.inTransaction
+import kolbasa.utils.JdbcHelpers.readLongList
 import kolbasa.utils.JdbcHelpers.usePreparedStatement
 import kolbasa.utils.JdbcHelpers.useStatement
+import java.sql.Connection
 import java.sql.Statement
 import javax.sql.DataSource
 
@@ -100,6 +102,21 @@ internal object IdSchema {
                 "with the node's old id on its line"
         }
         return node.identifiersBucket
+    }
+
+    /**
+     * The next [count] ids of queue table [tableName], from the table's own sequence on this database
+     *
+     * The sequence cycles in the node's id range, so an id can still be taken by an old message of the table.
+     */
+    fun nextIds(connection: Connection, tableName: String, count: Int): List<Long> {
+        if (count == 0) {
+            return emptyList()
+        }
+
+        val query =
+            "select nextval(pg_get_serial_sequence('$tableName', '${Const.ID_COLUMN_NAME}')) from generate_series(1, $count)"
+        return connection.readLongList(query)
     }
 
 }

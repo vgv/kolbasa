@@ -52,7 +52,7 @@ internal fun prepare(
 
     // Calculate difference between initial and updated shards and notify
     val updatedShards = ClusterHelpers.readShards(nodes).mergedShards
-    progressCallback.prepareSuccessful(
+    progressCallback.prepareFinished(
         shards = shards,
         targetNode = target,
         shardsDiff = ClusterHelpers.calculateShardsDiff(initialShards, updatedShards)

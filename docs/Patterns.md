@@ -57,30 +57,33 @@ consumer.receive(
 This is exactly the ordering shown in the README's [filtering-and-sorting example](../README.md#filtering-and-sorting) —
 priority is just the most common thing to sort by.
 
-**Tie-breaking.** Within one priority level you usually still want fairness (oldest-first). With no explicit `order`,
-kolbasa already returns messages oldest-visible-first (by `scheduled_at`) — but the moment you set an `order`, that
-default is replaced, and an explicit `order` can only reference **meta-fields** (not the system `scheduled_at` column).
-So to keep an oldest-first tiebreaker *under* the priority sort, add a meta-field you can sort on — e.g. an `instant`
-`enqueued_at` you stamp at send time:
-
-```kotlin
-ReceiveOptions(order = PRIORITY.desc() then ENQUEUED_AT.asc())   // priority first, then oldest within a priority
-```
-
-(If you order by priority alone, messages of equal priority come back in no guaranteed order.)
+**Tie-breaking.** Within one priority level you usually still want fairness (oldest-first). You don't need to do anything
+for it: kolbasa always adds `scheduled_at` as the last sort key, after your own. So among messages of equal priority, the
+one that became visible first comes first.
 
 ### Caveats
 
+- **Give every message a priority.** PostgreSQL puts `NULL` first in a `desc` order, so a message without a priority comes
+  before the most important ones. `descNullsLast()` puts it last, but PostgreSQL can't use the index for that order.
+- **On a long queue the speed depends on the PostgreSQL version.** Since PostgreSQL 13, `PRIORITY.desc()` uses the index:
+  it reads the messages level by level, from the highest priority, until it has enough. The fewer messages one level
+  has, the faster it is. PostgreSQL 10–12, and `descNullsLast()` on any version, read and sort all visible messages on
+  every receive.
 - **The index isn't free.** A `SEARCH` field adds an index that every insert must maintain. That's the right trade for a
   field you order by on every receive — but don't make a field `SEARCH` unless you actually filter or sort on it. See
   [`FieldOption`](Architecture.md#fieldoption--indexing-and-uniqueness).
 - **Starvation.** A strict priority order means that as long as high-priority messages keep arriving, low-priority ones
   are *never* served. If your high-priority stream can saturate your consumers, low-priority work starves indefinitely.
   Two common mitigations:
-  - **Aging.** Periodically bump the priority of old, low-priority messages so they eventually rise to the top. A
-    `priority` meta-field is mutable in place with the [Mutator](Architecture.md#mutator) — but note kolbasa's mutations
-    target `remaining_attempts` and `scheduled_at`, not arbitrary meta-fields, so true priority-aging means re-enqueuing
-    (consume + re-send with a higher priority) rather than an in-place mutation.
+  - **Aging.** Periodically raise the priority of old, low-priority messages so they eventually rise to the top. The
+    [Mutator](Architecture.md#mutator) can't do it: it changes only `remaining_attempts` and `scheduled_at`, never a
+    meta-field. Use plain SQL, and in a cluster run it on every node:
+
+    ```sql
+    update q_orders set meta_priority = meta_priority + 1
+    where created_at < now() - interval '1 hour' and meta_priority < 10;
+    ```
+
   - **A reserved lane.** Run a separate consumer (or a separate queue) that always takes some low-priority work, so it
     can't be fully crowded out.
 - **Priority is best-effort, not a hard guarantee.** Because consumers claim with `FOR UPDATE SKIP LOCKED` and messages
@@ -137,12 +140,17 @@ Now make every consumer skip messages whose deadline has passed:
 consumer.receive(
     orders,
     limit = 10,
-    ReceiveOptions(filter = EXPIRES_AT greater Instant.now())   // only still-live messages
+    // only still-live messages, and the ones without a deadline
+    ReceiveOptions(filter = (EXPIRES_AT greater Instant.now()) or isNull(EXPIRES_AT))
 )
 ```
 
 An expired message no longer matches the filter, so it is never handed to a consumer. That gives you the delivery
 behaviour you wanted.
+
+A message sent without `EXPIRES_AT` has `NULL` in this field, and in SQL a comparison with `NULL` is never true. So do one
+of two things: set `EXPIRES_AT` on every message, or always add `isNull(EXPIRES_AT)` to the filter, as above. Otherwise
+such a message is never received.
 
 ### Reaping expired rows
 
@@ -260,7 +268,7 @@ Hibernate you get that connection with `doWork`:
 // Inside a transaction that Hibernate already started
 session.doWork { connection ->
     // Your own writes go through the session as usual, and the queue gets the very same connection
-    producer.send(connection, queue, SendMessage(payload))
+    producer.send(connection, queue, SendMessage(payload)).throwExceptionIfAny()
 }
 ```
 
@@ -283,8 +291,9 @@ dataSource.inTransaction { connection ->
         ps.executeUpdate()
     }
 
-    // The same connection, so the same transaction: if the insert above is rolled back, this message is not sent
-    producer.send(connection, queue, SendMessage(payload))
+    // The same connection, so the same transaction: if the insert above is rolled back, this message is not sent.
+    // send() doesn't throw on its own. throwExceptionIfAny() does, so a failed send rolls back the insert too
+    producer.send(connection, queue, SendMessage(payload)).throwExceptionIfAny()
 }
 ```
 
@@ -302,11 +311,12 @@ dataSource.inTransaction { connection ->
 
     // One order, three kinds of follow-up work, three queues - and one producer for all of them, because a role
     // is not bound to a queue
-    producer.send(connection, emailsQueue, SendMessage(ConfirmationEmail(orderId)))
-    producer.send(connection, warehouseQueue, SendMessage(PickingTask(orderId)))
+    producer.send(connection, emailsQueue, SendMessage(ConfirmationEmail(orderId))).throwExceptionIfAny()
+    producer.send(connection, warehouseQueue, SendMessage(PickingTask(orderId))).throwExceptionIfAny()
 
     // Several messages for the same queue are better sent in one call: one statement instead of two
-    producer.send(connection, analyticsQueue, listOf(SendMessage(orderCreated), SendMessage(revenueBooked)))
+    val analytics = listOf(SendMessage(orderCreated), SendMessage(revenueBooked))
+    producer.send(connection, analyticsQueue, analytics).throwExceptionIfAny()
 }
 ```
 
@@ -316,31 +326,37 @@ matter — all of them become visible at the same moment.
 
 ### The consuming side
 
-The consuming side works the same way. Receive a message, write the result, delete the message:
+The consuming side works the same way, when the work is a write to the same database. Receive a message, write the
+result, delete the message:
 
 ```kotlin
 val consumer = ConnectionAwareDatabaseConsumer()
 
 dataSource.inTransaction { connection ->
-    consumer.receive(connection, queue)?.let { message ->
-        // The real work goes here: send the confirmation email, call an external system, whatever this message asks for
-        sendConfirmationEmail(message.data)
-
-        // Now mark the order as confirmed
-        connection.prepareStatement("update orders set confirmed_at = now() where id = ?").use { ps ->
+    consumer.receive(connection, warehouseQueue)?.let { message ->
+        // The real work goes here: the writes to your own tables that this message asks for
+        connection.prepareStatement("insert into picking_list(order_id) values (?)").use { ps ->
             ps.setLong(1, message.data.orderId)
             ps.executeUpdate()
         }
 
-        // Acknowledge in the same transaction. If anything above throws, the delete is rolled back as well, and the
-        // message becomes RETRY again when its visibility timeout ends. That is the normal at-least-once behaviour.
-        consumer.delete(connection, queue, message)
+        // Acknowledge in the same transaction: the insert and the delete are committed together
+        consumer.delete(connection, warehouseQueue, message)
     }
 }
 ```
 
-This is also what "effectively-once" means in the [at-most-once caveats](#at-most-once-delivery). The side effect and the
+This is also what "effectively-once" means in the [at-most-once caveats](#at-most-once-delivery). The write and the
 acknowledgement are committed together, so after a crash you have either both of them or none.
+
+Two things to know:
+
+- **Only the writes to this database are covered.** A rollback can't take back an email or a call to another system. For
+  such work use the ordinary `DatabaseConsumer`: receive, do the work, delete. The message can come twice, so the work
+  must be safe to repeat.
+- **A rollback takes back the `receive()` too.** The message is visible again at once, without waiting for its visibility
+  timeout, and the attempt is not spent. So a message that fails every time never runs out of attempts: it comes back
+  again and again, and never gets to the [DLQ](Architecture.md#dlq--dead-letter-queue).
 
 ### Where else this comes up
 

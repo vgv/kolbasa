@@ -16,7 +16,7 @@ internal class RebalanceProgressCallback(
     private val terminal: Terminal
 ) : ProgressCallback by ConsoleProgressCallback(terminal) {
 
-    override fun rebalanceRoundStart(round: Int, moves: Map<NodeId, List<ShardId>>, shardsLeftToMove: Int) {
+    override fun rebalanceRoundStarted(round: Int, moves: Map<NodeId, List<ShardId>>, shardsLeftToMove: Int) {
         val targets = moves.entries
             .sortedBy { it.key }
             .joinToString(separator = ", ") { (target, shards) -> "${count(shards.size.toLong())} to ${target.id}" }
@@ -25,11 +25,11 @@ internal class RebalanceProgressCallback(
         terminal.println("Round $round: $targets (${count(shardsLeftToMove.toLong())} shard(s) left to move)")
     }
 
-    override fun prepareSuccessful(shards: List<ShardId>, targetNode: NodeId, shardsDiff: List<ShardDiff>) {
+    override fun prepareFinished(shards: List<ShardId>, targetNode: NodeId, shardsDiff: List<ShardDiff>) {
         terminal.println("Prepared ${count(shardsDiff.size.toLong())} shard(s) for ${targetNode.id}")
     }
 
-    override fun finalizeSuccessful(shardsDiff: List<ShardDiff>) {
+    override fun finalizeFinished(shardsDiff: List<ShardDiff>) {
         terminal.println("Finalized ${count(shardsDiff.size.toLong())} shard(s)")
     }
 

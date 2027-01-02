@@ -1,5 +1,7 @@
 package kolbasa.schema
 
+import kolbasa.queue.PredefinedDataTypes
+import kolbasa.queue.Queue
 import kolbasa.test.AbstractPostgreSQLTest
 import kolbasa.utils.JdbcHelpers.useStatement
 import org.junit.jupiter.api.Assertions.*
@@ -89,8 +91,44 @@ class IdSchemaTest : AbstractPostgreSQLTest() {
         )
     }
 
+    @Test
+    fun testNextIds_From_The_Sequence_Of_This_Schema() {
+        // The same table in two schemas, and only the sequence of the first schema has moved on
+        SchemaHelpers.createOrUpdateQueues(dataSource, QUEUE)
+        SchemaHelpers.createOrUpdateQueues(dataSourceFirstSchema, QUEUE)
+        val start = IdRange.MIN_RANGE.min
+        dataSourceFirstSchema.useStatement { statement ->
+            statement.executeQuery(
+                "select setval(pg_get_serial_sequence('${QUEUE.dbTableName}', 'id'), ${start + 1000})"
+            ).close()
+        }
+
+        val firstSchemaIds = dataSourceFirstSchema.connection.use { connection ->
+            IdSchema.nextIds(connection, QUEUE.dbTableName, 3)
+        }
+        val publicIds = dataSource.connection.use { connection ->
+            IdSchema.nextIds(connection, QUEUE.dbTableName, 1)
+        }
+
+        assertEquals(listOf(start + 1001, start + 1002, start + 1003), firstSchemaIds)
+        assertEquals(listOf(start), publicIds)
+    }
+
+    @Test
+    fun testNextIds_None() {
+        SchemaHelpers.createOrUpdateQueues(dataSource, QUEUE)
+
+        val ids = dataSource.connection.use { connection ->
+            IdSchema.nextIds(connection, QUEUE.dbTableName, 0)
+        }
+
+        assertEquals(emptyList<Long>(), ids)
+    }
+
     private companion object {
         val NODE_01 = NodeId("node-01")
+
+        val QUEUE = Queue.of("next_ids", PredefinedDataTypes.Int)
     }
 
 }

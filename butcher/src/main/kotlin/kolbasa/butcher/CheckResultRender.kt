@@ -16,7 +16,8 @@ internal fun CheckResult.render(): Widget = verticalLayout {
         schemaConsistency?.render(),
         orphanTables?.render(),
         migrationState?.render(),
-        shardMap?.render()
+        shardMap?.render(),
+        misplacedMessages?.render()
     )
 
     sections.forEachIndexed { index, section ->

@@ -450,6 +450,7 @@ class ClusterAdminTest : AbstractPostgreSQLTest() {
         { admin.checkOrphanTables() },
         { admin.checkMigrationState() },
         { admin.checkShardMap() },
+        { admin.checkMisplacedMessages() },
         { admin.planInitShards() },
         { admin.initShards() },
         { admin.syncShards() },
@@ -476,6 +477,7 @@ class ClusterAdminTest : AbstractPostgreSQLTest() {
         admin.checkOrphanTables()
         admin.checkMigrationState()
         admin.checkShardMap()
+        admin.checkMisplacedMessages()
         admin.planDrainNodes(setOf(node))
         admin.planInitShards()
     }

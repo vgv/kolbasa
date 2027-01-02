@@ -2,6 +2,7 @@ package kolbasa.cluster.admin
 
 import io.mockk.mockk
 import io.mockk.verifySequence
+import kolbasa.cluster.Shards
 import kolbasa.test.AbstractPostgreSQLTest
 import kolbasa.consumer.ReceiveOptions
 import kolbasa.consumer.datasource.DatabaseConsumer
@@ -17,6 +18,7 @@ import kolbasa.queue.Queue
 import kolbasa.queue.meta.MetaField
 import kolbasa.queue.meta.MetaValues
 import kolbasa.queue.meta.Metadata
+import kolbasa.schema.NodeId
 import kolbasa.schema.SchemaExtractor
 import kolbasa.schema.SchemaHelpers
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -91,10 +93,12 @@ internal class MoveOneTableTest : AbstractPostgreSQLTest() {
         val callback = mockk<ProgressCallback>(relaxed = true)
 
         val moveOneTable = MoveOneTable(
+            sourceNode = SOURCE_NODE,
             sourceDataSource = dataSource,
+            targetNode = TARGET_NODE,
             targetDataSource = dataSourceFirstSchema,
             moveProgressCallback = callback,
-            shards = shardsToMove.map(ShardId::of),
+            shards = Shards(shardsToMove.map(ShardId::of)),
             table = tableSchema,
             rowsPerBatch = migrateBatchSize,
             totalRowsMoved = AtomicLong()
@@ -126,7 +130,7 @@ internal class MoveOneTableTest : AbstractPostgreSQLTest() {
 
         // check that the callback was called correctly
         verifySequence {
-            callback.moveStart(queue.dbTableName, dataSource, dataSourceFirstSchema)
+            callback.tableMoveStarted(queue.dbTableName, SOURCE_NODE, TARGET_NODE)
 
             // Every batch reports how much it moved plus both running totals; the empty batch that ends
             // the loop is not reported at all. One MoveOneTable starts from a fresh counter, so here the
@@ -135,21 +139,24 @@ internal class MoveOneTableTest : AbstractPostgreSQLTest() {
             while (movedSoFar < migratedItems) {
                 val batchRowsMoved = minOf(migrateBatchSize.toLong(), migratedItems - movedSoFar).toInt()
                 movedSoFar += batchRowsMoved
-                callback.moveNextBatch(
-                    tableName = queue.dbTableName,
-                    from = dataSource,
-                    to = dataSourceFirstSchema,
-                    batchRowsMoved = batchRowsMoved,
+                val batch = MoveBatchResult(
+                    rowsMoved = batchRowsMoved,
+                    newIds = emptyMap(),
+                    droppedDuplicates = emptyList(),
                     tableRowsMoved = movedSoFar,
                     totalRowsMoved = movedSoFar
                 )
+                callback.tableMoveProgress(queue.dbTableName, SOURCE_NODE, TARGET_NODE, batch)
             }
 
-            callback.moveEnd(queue.dbTableName, dataSource, dataSourceFirstSchema, migratedItems)
+            callback.tableMoveFinished(queue.dbTableName, SOURCE_NODE, TARGET_NODE, migratedItems)
         }
     }
 
     companion object {
+        private val SOURCE_NODE = NodeId("node-01")
+        private val TARGET_NODE = NodeId("node-02")
+
         internal val STRING_FIELD = MetaField.ofString("string_field")
         internal val LONG_FIELD = MetaField.ofLong("long_field")
         internal val INT_FIELD = MetaField.ofInt("int_field")

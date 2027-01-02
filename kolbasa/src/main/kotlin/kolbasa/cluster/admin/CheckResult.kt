@@ -8,7 +8,8 @@ data class CheckResult(
     val schemaConsistency: SchemaConsistencyResult? = null,
     val orphanTables: OrphanTablesResult? = null,
     val migrationState: MigrationStateResult? = null,
-    val shardMap: ShardMapResult? = null
+    val shardMap: ShardMapResult? = null,
+    val misplacedMessages: MisplacedMessagesResult? = null
 ) {
 
     /**
@@ -44,6 +45,10 @@ data class CheckResult(
         if (shardMap != null) {
             checks += ClusterCheck.SHARD_MAP
             if (!shardMap.isClean) findings += ClusterCheck.SHARD_MAP
+        }
+        if (misplacedMessages != null) {
+            checks += ClusterCheck.MISPLACED_MESSAGES
+            if (!misplacedMessages.isClean) findings += ClusterCheck.MISPLACED_MESSAGES
         }
 
         this.checks = checks

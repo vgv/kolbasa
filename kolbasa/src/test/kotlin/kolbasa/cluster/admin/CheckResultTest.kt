@@ -25,15 +25,24 @@ class CheckResultTest {
         val result = CheckResult(
             shardBalance = ShardBalanceResult(mapOf(node to emptyList()), emptyMap()),
             orphanTables = OrphanTablesResult(emptyMap()),
-            migrationState = MigrationStateResult(mapOf(node to listOf(ShardId.of(5))))
+            migrationState = MigrationStateResult(mapOf(node to listOf(ShardId.of(5)))),
+            misplacedMessages = MisplacedMessagesResult(emptyMap(), mapOf(node to mapOf("q_orders" to 1L)))
         )
 
         // In the order of ClusterCheck, whatever the order of the fields
         assertEquals(
-            listOf(ClusterCheck.SHARD_BALANCE, ClusterCheck.ORPHAN_TABLES, ClusterCheck.MIGRATION_STATE),
+            listOf(
+                ClusterCheck.SHARD_BALANCE,
+                ClusterCheck.ORPHAN_TABLES,
+                ClusterCheck.MIGRATION_STATE,
+                ClusterCheck.MISPLACED_MESSAGES
+            ),
             result.checks
         )
-        assertEquals(listOf(ClusterCheck.SHARD_BALANCE, ClusterCheck.MIGRATION_STATE), result.findings)
+        assertEquals(
+            listOf(ClusterCheck.SHARD_BALANCE, ClusterCheck.MIGRATION_STATE, ClusterCheck.MISPLACED_MESSAGES),
+            result.findings
+        )
         assertFalse(result.isClean)
     }
 

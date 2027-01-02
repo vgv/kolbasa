@@ -1,9 +1,12 @@
 # Message IDs
 
 Every kolbasa message has an `id` — a 64-bit `bigint` assigned automatically when the message is stored. This document
-explains how that `id` is structured so that it stays **globally unique across every node**, even though no node coordinates
-with any other when minting one. That single property is what lets a row keep its `id` when it is relocated between nodes, and
-what lets a standalone database grow into a cluster with no id migration at all.
+explains how that `id` is structured so that it stays **unique within its queue across every node**, even though no node
+coordinates with any other when minting one. That single property is what lets a row keep its `id` when it is relocated between
+nodes, and what lets a standalone database grow into a cluster with no id migration at all.
+
+An `id` belongs to its queue. Every queue table has a counter of its own, so two messages of different queues can have the same
+`id`.
 
 It applies to both deployment modes. On a single node the structure below is still present — a standalone database is simply a
 cluster of one — so the same id layout is in force from day one. For the cluster-level routing that *uses* these ids, see
@@ -14,11 +17,11 @@ cluster of one — so the same id layout is in force from day one. For the clust
 The `id` column is a 64-bit `bigint` with a deliberate internal structure:
 
 ```
- bit 63         bits 62..53                           bits 52..0
-┌──────┬────────────────────────────┬─────────────────────────────────────────────┐
+ bit 63        bits 62..53                       bits 52..0
+┌──────┬───────────────────────────┬────────────────────────────────────────────┐
 │ sign │      bucket (10 bits)      │               value (53 bits)               │
-│  = 0 │   node-of-origin: 0..1023  │        per-node monotonic counter           │
-└──────┴────────────────────────────┴─────────────────────────────────────────────┘
+│  = 0 │   node-of-origin: 0..1023  │    counter of one queue table on the node   │
+└──────┴───────────────────────────┴────────────────────────────────────────────┘
    1 bit          10 bits                              53 bits
 ```
 
@@ -26,10 +29,12 @@ The `id` column is a 64-bit `bigint` with a deliberate internal structure:
 - The **bucket** (high 10 bits) identifies the node that minted the id. Each node is assigned a bucket `0..1023`, and its `id`
   identity column is bounded to that bucket's range: `[bucket << 53, (bucket << 53) | (2^53 − 1)]`. Those bounds are the
   `minvalue`/`maxvalue` you see on the `id` column in the generated DDL.
-- The **value** (low 53 bits) is that node's own monotonically increasing counter within its bucket.
+- The **value** (low 53 bits) is a counter within that bucket. Every queue table on the node has its own. The counter grows, but
+  the ids don't show the order of the sends: every database connection takes 1000 ids at a time, so a message sent later through
+  another connection can have a smaller `id`.
 
-Because every node draws ids from a **disjoint** range, **each id is globally unique on its own** — no cross-node coordination is
-needed to avoid collisions. For example:
+Because every node draws ids from a **disjoint** range, **each id is unique within its queue, on all nodes** — no cross-node
+coordination is needed to avoid collisions. For example:
 
 | `id` (decimal) | bucket (`id >> 53`) | value (`id & (2^53−1)`) |
 |---|---|---|
@@ -67,19 +72,25 @@ The application's `Cluster` gives no node a bucket and changes none: it refuses 
 cluster has been set up by butcher.
 
 **Two nodes with one bucket.** This doesn't happen on its own, only by hand: a copied database, for example. The cluster keeps
-working: a message is found by its id *and* its shard, so a delete or an update never hits a message of the other node. What
-breaks is `move-data` between those two nodes. Its `INSERT ... ON CONFLICT DO NOTHING` skips a message whose id the target
-already has, and then the message is deleted from the source. To fix it, give one of the nodes a bucket that no node uses and no
-message has an id from: change `identifiers_bucket` in its `q__node`, then run schema generation on it, which repoints the `id`
-identity at the new range with an `ALTER SEQUENCE` (`minvalue`/`maxvalue` and a `restart`). Its old messages keep their ids, so
-wait until they are processed before you move shards between the two nodes.
+working: a message is found by its id *and* its shard, so a delete or an update never hits a message of the other node. But
+`move-data` between those two nodes finds messages whose id the target already has:
+
+- **The other message has another shard.** The moved message gets a new id on the target, and butcher prints the old and the new
+  one, see [Butcher.md → move-data](Butcher.md#move-data).
+- **The other message has the same shard.** `move-data` can't tell it from a message that it has already copied, so the message is
+  deleted from the source and **lost**.
+
+To fix it, give one of the nodes a bucket that no node uses and no message has an id from: change `identifiers_bucket` in its
+`q__node`, then run schema generation on it, which repoints the `id` identity at the new range with an `ALTER SEQUENCE`
+(`minvalue`/`maxvalue` and a `restart`). Its old messages keep their ids, so wait until they are processed before you move shards
+between the two nodes.
 
 **Uniform with standalone mode.** This layout is identical in standalone and cluster deployments — a standalone database simply
 occupies **one bucket** (`0` by default, so all its ids share the same high bits). This is what lets a standalone queue become
-a cluster member with no id migration: the ids it minted on day one are already globally unique and correctly bucketed.
+a cluster member with no id migration: the ids it minted on day one already have their bucket, and no other node uses it.
 
 > **Caution — this is "grow," not "merge."** If you try to **merge two databases that were each previously run standalone**,
-> both have rows in bucket `0` (each minted ids `1, 2, 3, …` in its own isolated counter), so their ids collide: two nodes with
+> both have rows in bucket `0` (each minted ids `0, 1, 2, …` in its own isolated counters), so their ids collide: two nodes with
 > one bucket, as above, and a new bucket for one of them fixes only its future ids. The "grow into a cluster with no id
 > migration" guarantee applies to taking **one** standalone database and adding fresh nodes around it — not to stitching
 > multiple pre-existing standalone deployments together. The steps of growing one are in
