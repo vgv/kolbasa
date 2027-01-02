@@ -1,0 +1,994 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>kolbasa: message and job queues on PostgreSQL</title>
+<meta name="description" content="A reliable message and job queue for Java and Kotlin, built on PostgreSQL. Transactional sends, deduplication, delays, retries, dead-letter queues and clusters, with no Kafka or RabbitMQ.">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='28' fill='%230f1b2d'/%3E%3Cg transform='translate(64 64) scale(1.25) translate(-64 -64)'%3E%3Cpath d='M78.90 35.68A32 32 0 1 1 49.10 35.68' fill='none' stroke='%23fff' stroke-width='5' stroke-linecap='round'/%3E%3Ccircle cx='94.43' cy='54.11' r='10.5' fill='%23fff'/%3E%3Ccircle cx='82.81' cy='89.89' r='10.5' fill='%23fff'/%3E%3Ccircle cx='45.19' cy='89.89' r='10.5' fill='%23fff'/%3E%3Ccircle cx='33.57' cy='54.11' r='10.5' fill='%23fff'/%3E%3Ccircle cx='64.00' cy='32.00' r='10.5' fill='%23f0642a'/%3E%3C/g%3E%3C/svg%3E">
+<meta property="og:type" content="website">
+<meta property="og:title" content="kolbasa: message and job queues on PostgreSQL">
+<meta property="og:description" content="A Kotlin library for Java and Kotlin services. Transactional sends, deduplication, delays, retries, dead-letter queues and clusters, on the PostgreSQL you already run.">
+<meta property="og:url" content="./">
+<meta property="og:image" content="og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="./">
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@type": "SoftwareSourceCode",
+ "name": "kolbasa",
+ "description": "A reliable message and job queue for Java and Kotlin, built on PostgreSQL. Transactional sends, deduplication, delays, retries, dead-letter and archive queues.",
+ "url": "./",
+ "codeRepository": "https://github.com/vgv/kolbasa",
+ "programmingLanguage": [
+  "Kotlin",
+  "Java"
+ ],
+ "runtimePlatform": "JVM 17+",
+ "license": "https://www.apache.org/licenses/LICENSE-2.0",
+ "sameAs": [
+  "https://central.sonatype.com/artifact/io.github.vgv/kolbasa"
+ ]
+}
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  color-scheme:light dark;
+  --bg:light-dark(#fff,#0c1421); --ink:light-dark(#101c30,#f5f8ff); --mute:light-dark(#4a5b71,#b1bfd4);
+  --line:light-dark(#dce3ed,#25364c); --soft:light-dark(#f5f8fc,#101b2c);
+  --band:#091321; --bandmute:#b4c3d9; --brand:#ff783e; --accent:light-dark(#b43d09,#ff9561);
+  --ok:light-dark(#12714c,#66daaa);
+  --code:light-dark(#f7f9fc,#0a1220); --tk-k:light-dark(#2f4a9e,#9cb6ff); --tk-s:light-dark(#237047,#8be3bc);
+  --tk-t:light-dark(#0e6f7a,#6cc4cf); --tk-f:light-dark(#7246b8,#c3a4f0); --tk-n:light-dark(#8a5a00,#e0b45e);
+  --tk-p:light-dark(#3d5470,#a9bdd6); --tk-c:light-dark(#5d6b7d,#94a5bc);
+}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px;scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Onest,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+h1,h2,h3{letter-spacing:-.035em;line-height:1.15;margin:0;text-wrap:balance}
+h1{font-size:clamp(42px,5.25vw,74px);font-weight:700;line-height:1.055;letter-spacing:-.055em}
+h2{font-size:clamp(30px,3.3vw,44px);font-weight:600}
+h3{font-size:20px;font-weight:600;letter-spacing:-.02em}
+p{margin:0;text-wrap:pretty}
+code,pre,.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+p code,.feat code{font-size:.9em;overflow-wrap:anywhere}
+.wrap{max-width:1200px;margin:0 auto}
+.band{padding:clamp(56px,6.6vw,96px) max(5vw,16px)}
+section.band{border-top:1px solid var(--line)}
+.icon{width:1.2em;height:1.2em;flex:none;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+button,a{touch-action:manipulation}
+button{color:inherit;font:inherit;background:none;border:0;cursor:pointer}
+:focus-visible{outline:3px solid #609afe;outline-offset:3px}
+nav{position:sticky;top:0;z-index:5;background:var(--band);color:#fff;padding-inline:max(5vw,16px);border-bottom:1px solid #ffffff17}
+nav .wrap,.links,.logo,.gh,.btn,.cta,.facts,.facts span,.release,.live,.termbar,.query,.state-link{display:flex;align-items:center}
+nav .wrap{height:72px;gap:clamp(16px,2.4vw,36px)}
+.logo,.links a,.gh,.release,.state-link,.btn{text-decoration:none}
+.logo{font-size:25px;font-weight:700;letter-spacing:-.04em;gap:10px;margin-right:auto}
+.logo svg{width:34px;height:34px;flex:none}
+.links,.gh{font-size:15px;font-weight:500;white-space:nowrap}
+.links{gap:clamp(16px,2.1vw,30px);color:#c3cee0}
+.links a:hover,.release:hover,.state-link:hover{color:white}
+.gh,.btn,.live,.menu{border-radius:9px;justify-content:center;gap:9px;transition:background .18s,border-color .18s}
+.gh,.ghost,.live{background:#ffffff06;border:1px solid #ffffff38}
+.gh{padding:7px 15px}
+.gh svg{width:18px;height:18px}
+.gh:hover,.ghost:hover,.live:hover,.menu:hover{background:#ffffff14;border-color:#ffffff60}
+.menu{display:none}
+.hero{background:radial-gradient(ellipse 42% 38% at 73% 27%,#18366488,transparent),var(--band);color:white;overflow:hidden;padding-block:0 clamp(44px,5vw,72px)}
+.top{display:grid;grid-template-columns:1fr 1fr;align-items:center;position:relative;padding-block:clamp(50px,5.5vw,80px) clamp(48px,5vw,72px)}
+.intro{position:relative;z-index:1}
+.release{width:fit-content;font-size:13px;font-weight:500;gap:9px;color:#c1cfe0;border-radius:20px;border:1px solid #ffffff21;background:#ffffff05;padding:5px 11px;margin-bottom:23px}
+.release .mono{font-size:12px;color:#ff9969;font-weight:600;padding-right:10px;border-right:1px solid #ffffff30}
+.release .icon{width:14px}
+h1 span{color:#ff8047}
+.lead{font-size:clamp(17px,1.48vw,20px);line-height:1.55;letter-spacing:-.01em;color:var(--bandmute);max-width:26em;margin-top:22px}
+.cta{gap:14px;flex-wrap:wrap}
+.intro .cta{margin-top:30px}
+.btn{min-height:50px;padding:0 22px;font-weight:600;font-size:16px}
+.btn.primary{background:#ff7c42;color:#1b100b;box-shadow:inset 0 1px #ffae83,0 3px 16px #fc60241a}
+.btn.primary:hover{background:#ff925e}
+.btn.primary .icon{margin-left:4px;stroke-width:2}
+.facts{flex-wrap:wrap;gap:8px 22px;color:#a6b7ce;font-size:14px;margin-top:26px}
+.facts span{gap:7px}
+.facts .icon{color:#93a9c5}
+.machine{position:absolute;left:49%;width:54%;height:auto;overflow:visible;pointer-events:none}
+.term{background:#0d192b;border:1px solid #2c405b;border-radius:16px;box-shadow:0 24px 60px -26px #0008;overflow:hidden}
+.termbar{gap:16px;padding:13px 22px;background:#132238;border-bottom:1px solid #293b53;font-size:14px}
+.query{gap:14px;color:#d4e4fa}
+.query .icon{color:#94b1d6;width:20px;height:20px}
+.query b{color:#ff996a;font-weight:500}
+.demo-label{display:flex;gap:9px;align-items:center;margin-left:auto;font-size:13px;color:#c5d3e6}
+.demo-label:before,.st:before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.demo-label:before{background:#57dead;box-shadow:0 0 0 4px #57dead14}
+.demo-label.paused:before{background:#a6b7ce;box-shadow:none}
+.live{width:34px;height:34px;padding:0;color:#dce7f9;border-color:#ffffff26}
+.live+.live{margin-left:-9px}
+.live[aria-pressed=true] .play,.live[aria-pressed=false] .pause{display:none}
+.termbody{display:grid;grid-template-columns:1.42fr 1fr}
+.tbl{padding:4px 12px 12px}
+table.q{border-spacing:0;width:100%;font:14px/1.4 "JetBrains Mono",monospace;table-layout:fixed;color:#d7e5f8}
+table.q th,table.q td{text-align:left;padding:0 14px;height:48px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:1px solid #ffffff10}
+table.q th{height:44px;color:#98acc8;font-size:13px;font-weight:400}
+table.q th:first-child{width:19%}
+table.q th:last-child{width:30%}
+table.q tr:last-child td{border-bottom:0}
+table.q td:first-child{color:#93a9c5}
+table.q tr.hot td{background:#ff853513}
+table.q tr.hot td:first-child{box-shadow:inset 3px 0 0 var(--brand);color:#ff996a}
+table.q tr.gone .d{text-decoration:line-through;color:#99aac0}
+.st{display:inline-flex;align-items:center;gap:7px;padding:4px 9px;border-radius:6px;font-size:12px}
+.st:before{width:6px;height:6px}
+.ready{background:#539aff20;color:#93c2ff}
+.flight{background:#ffc74e1c;color:#ffd27b}
+.deleted{background:#53d9aa1c;color:#75e4bd}
+.st.retry,.st.dlq{background:#ff795220;color:#ff9e84}
+.life{border-left:1px solid #25364c;padding:18px 22px;font-size:14px}
+.life-head{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:16px;font-weight:600}
+.life-head .mono{font-size:12px;color:#a7b9d1;font-weight:400}
+.life-head b{color:#ffa375}
+.life ol{list-style:none;margin:11px 0 0;padding:0;display:grid;gap:3px}
+.life li{display:grid;grid-template-columns:28px 1fr;gap:0 12px;line-height:1.5;padding:6px 10px;border-radius:8px;color:#a1b3cd;transition:background .25s}
+.life li i{display:grid;place-items:center;grid-row:span 2;align-self:center;background:#182941;border-radius:50%;width:28px;height:28px}
+.life li b{font-weight:600;color:#d5e0f0}
+.life li code{font-weight:400;color:#9eb0ca;margin-left:10px;font-size:12px}
+.life li.on{background:#ff7e3914;color:#d5e0f0}
+.life li.on i{background:#ff873c26;color:#ff975e}
+.life li.on b{color:#ff9a67}
+.state-link{width:fit-content;gap:6px;margin:20px auto 0;color:#b8c9dd;font-size:14px}
+.grid2{display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);gap:clamp(32px,5vw,72px);align-items:center}
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:32px clamp(32px,4vw,60px)}
+.sub{color:var(--mute);font-size:18px;max-width:62ch;margin-top:14px}
+.seg{display:inline-flex;gap:4px;padding:4px;border-radius:10px;background:var(--bg);border:1px solid var(--line)}
+.seg button{background:none;border:0;min-height:40px;padding:0 16px;border-radius:7px;font:500 15px Onest,sans-serif;color:var(--mute);cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.points{display:grid;gap:26px;margin-top:28px}
+.points>div{position:relative;padding-left:44px}
+.points .icon{position:absolute;top:0;left:0;color:var(--accent);width:25px;height:25px}
+.points h3{margin-bottom:6px}.points p{color:var(--mute)}
+.codebox{box-shadow:0 6px 16px -10px #0e25412b;border-radius:12px;background:var(--code);border:1px solid var(--line);overflow:hidden}
+.codehead{display:flex;align-items:center;gap:4px;padding:8px;border-bottom:1px solid var(--line);background:var(--bg)}
+.codehead .file{margin-left:auto;margin-right:6px;font:13px "JetBrains Mono",monospace;color:var(--mute)}
+.tab{background:none;border:0;font:500 14px Onest,sans-serif;color:var(--mute);padding:0 14px;min-height:36px;border-radius:7px;cursor:pointer}
+.tab[aria-pressed=true]{background:var(--soft);color:var(--ink);box-shadow:inset 0 -2px 0 var(--brand)}
+.tab:hover,.copy:hover{background:var(--soft);color:var(--ink)}
+.copy{display:inline-flex;align-items:center;justify-content:center;gap:6px}
+.copy .check{display:none}
+.copy.copied{color:var(--ok)}
+.copy.copied .check{display:block}
+.copy.copied .duplicate{display:none}
+.cmd pre,[data-code=install] pre,[data-code=sbdep] pre{white-space:pre-wrap;overflow-wrap:anywhere}
+::selection{background:color-mix(in srgb,var(--brand) 30%,transparent)}
+pre{margin:0;padding:18px 20px;font-size:14px;line-height:1.65;overflow-x:auto;tab-size:4}
+.copy{background:none;border:1px solid var(--line);color:var(--mute);border-radius:7px;min-height:36px;padding:0 10px;font:500 13px Onest,sans-serif;cursor:pointer}
+.tk-k{color:var(--tk-k);font-weight:600}.tk-a{color:var(--tk-n);font-weight:600}.tk-s{color:var(--tk-s)}.tk-c{color:var(--tk-c);font-style:italic}.tk-n{color:var(--tk-n)}.tk-t{color:var(--tk-t)}.tk-f{color:var(--tk-f)}.tk-p{color:var(--tk-p)}
+.alt{background:var(--soft)}
+.steps{list-style:none;margin:40px 0 0;padding:0;display:grid;gap:32px}
+.steps>li,.nospring{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:clamp(20px,3vw,48px);align-items:start}
+.num{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--brand);color:#0a0a0a;font-weight:700;font-size:15px;margin-bottom:12px}
+.stxt h3{margin-bottom:6px;display:flex;align-items:center;gap:12px}.stxt h3 .num{margin:0;flex:none}.stxt p{color:var(--mute)}
+.nospring{margin-top:48px;padding-top:36px;border-top:1px solid var(--line)}
+.nospring h3{margin-bottom:6px}.nospring p{color:var(--mute)}
+.growx{margin-top:32px;border:1px solid var(--line);border-radius:14px;padding:20px;background:var(--bg)}
+.gx-head{display:flex;align-items:center;gap:12px 20px;flex-wrap:wrap}
+.gx-head .seg{margin-top:0}
+.gx-cap{color:var(--mute);font-size:16px}
+.gx-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:24px;align-items:center;margin-top:20px}
+.gx-code{background:var(--code);border:1px solid var(--line);border-radius:12px;padding:16px 0;font-size:14px;line-height:1.75}
+.gx-code .ln{display:block;min-width:fit-content;padding:0 18px;white-space:pre}
+.gx-code .chg{background:color-mix(in srgb,var(--brand) 13%,transparent);box-shadow:inset 3px 0 0 var(--brand)}
+.gx-code .flash{animation:gxf 1s ease-out}
+@keyframes gxf{from{background:color-mix(in srgb,var(--brand) 40%,transparent)}}
+.gx-code b{font-weight:600}.gx-code em{font-style:normal;font-weight:600}
+.gx-code .keep i{font:600 12px Onest,sans-serif;font-style:normal;margin-left:14px;color:var(--ok);letter-spacing:.04em;text-transform:uppercase}
+.gx-fig svg{width:100%;height:auto;display:block}
+.gx-top{fill:none;stroke:var(--ink);stroke-width:2}
+.gx-svc{fill:var(--soft);stroke:var(--line)}
+.gx-n{fill:var(--ink);font:600 16px Onest,sans-serif}
+.gx-s{fill:var(--mute);font:13px "JetBrains Mono",monospace}
+.gx-w{fill:none;stroke:color-mix(in srgb,var(--mute) 35%,var(--bg));stroke-width:2}
+.gx-dot{fill:var(--brand);stroke:var(--bg);stroke-width:2}
+.gx-out{fill:none;stroke:var(--ink);stroke-width:2}.gx-liq{fill:var(--soft)}.gx-lt{fill:var(--line)}
+.growx .same{margin-top:18px;padding:14px 20px;border-left:4px solid var(--brand);background:var(--soft);border-radius:0 10px 10px 0;color:var(--mute)}
+.growx .same b{color:var(--ink)}
+@media(max-width:900px){.gx-body{grid-template-columns:minmax(0,1fr)}}
+.modes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:44px 48px;margin-top:54px}
+.modes h3{font-size:24px}
+.modes p{color:var(--mute);margin:10px 0 20px}
+.modes .pipecard{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:16px clamp(24px,4vw,48px);align-items:center;padding-top:40px;border-top:1px solid var(--line)}
+.kick{display:block;font:600 13px "JetBrains Mono",monospace;letter-spacing:.07em;text-transform:uppercase;color:var(--accent);margin-bottom:12px}
+.feat{margin-top:44px;row-gap:0}
+@media(min-width:901px){
+  .feat>div,.feat ul{display:grid;grid-template-rows:subgrid}
+  .feat>div{grid-row:span 5}
+  .feat ul{grid-row:span 4}
+}
+.feat h3{display:flex;align-items:center;gap:12px;font-size:23px;margin-bottom:8px}
+.feat .icon{color:var(--accent)}
+.feat ul{list-style:none;margin:0;padding:0}
+.feat li{padding:16px 0}.feat li+li{border-top:1px solid var(--line)}
+.feat li b{display:block;font-weight:600;margin-bottom:2px}
+.feat li span{color:var(--mute);font-size:16px}
+.inst{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:clamp(28px,4vw,56px);align-items:start}
+.opt{color:var(--mute);font-size:16px;margin-top:16px}
+.opt a{color:var(--ink);text-decoration-color:var(--brand);text-underline-offset:3px}
+.cmd{margin-top:24px}.cmd .codehead{padding:6px 6px 6px 16px}.cmd .lang{font:13px "JetBrains Mono",monospace;color:var(--mute)}.cmd .copy{margin-left:auto}
+.close{background:radial-gradient(ellipse at 75% 150%,#203d66,transparent 65%),var(--band);color:#fff;border-top:1px solid light-dark(transparent,#1e2d44)}
+.close .wrap{display:flex;align-items:center;justify-content:space-between;gap:24px;flex-wrap:wrap}
+.close p{color:var(--bandmute);margin-top:10px}
+footer{padding:32px max(5vw,16px);font-size:15px;color:var(--mute);border-top:1px solid var(--line)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}
+footer a{text-decoration:none}footer a:hover{color:var(--ink)}
+footer .end{margin-left:auto}
+@media(max-width:760px){footer .end{margin-left:0}}
+@media(max-width:1020px){
+  nav .wrap{height:64px;gap:12px}
+  .gh{margin-left:auto}
+  .menu{display:flex;align-items:center;width:40px;height:40px;order:1}
+  .menu[aria-expanded=false] .x,.menu[aria-expanded=true] .menu-icon{display:none}
+  .links{display:none;position:absolute;inset:100% 0 auto;max-height:calc(100dvh - 64px);overflow:auto;background:var(--band);border-block:1px solid #263957;padding:10px 5vw 16px;box-shadow:0 20px 30px #03091840}
+  .links a{display:block;padding:11px 0}
+  .menu[aria-expanded=true]+.links{display:block}
+  .termbody{grid-template-columns:1.15fr 1fr}
+  table.q th,table.q td{padding:0 8px}
+  .life{padding:16px 12px}
+  .life li{font-size:13px}
+  .life li code{font-size:11px}
+  .lead{max-width:94%}
+  .facts{gap:12px;font-size:13px}
+}
+@media(max-width:900px){
+  .steps>li,.nospring,.modes,.modes .pipecard,.grid2,.inst,.grid3,.termbody{grid-template-columns:minmax(0,1fr)}
+  .feat{row-gap:28px}
+  .life{border-left:0;border-top:1px solid #25364c}
+  .life li:not(.on){display:none}
+  .life li{font-size:14px}
+  .btn{font-size:15px;padding-inline:16px}
+}
+@media(max-width:760px){
+  .top{display:flex;flex-direction:column;text-align:center;padding:44px 0 16px}
+  .release{margin:0 auto 18px}
+  h1{font-size:clamp(35px,10.15vw,56px)}
+  .lead{margin:18px auto 0;max-width:32em}
+  .cta,.facts{justify-content:center}
+  .intro .cta{margin-top:24px}
+  .facts{margin-top:20px;gap:12px 16px}
+  .machine{position:static;width:min(94%,420px);margin:8px 0 -6px}
+  .termbar{padding:10px 12px;gap:12px;font-size:13px}
+  .query{gap:8px}
+  .query .icon{width:16px}
+  .life li{min-height:76px}
+  .close .wrap{justify-content:center;text-align:center}
+}
+@media(max-width:540px){
+  .logo{font-size:22px;gap:8px}
+  .logo svg{width:30px;height:30px}
+  .gh{font-size:14px;padding:6px 11px}
+  nav .wrap{gap:7px}
+  .btn{min-height:46px;font-size:14px;gap:7px;padding-inline:13px}
+  .cta{gap:10px}
+  .facts{font-size:12px;gap:10px}
+  .facts span{gap:5px}
+  .tbl{padding:0 4px 4px}
+  table.q,table.q th{font-size:12px}
+  table.q td,table.q th{height:39px;padding:0 6px}
+  table.q th:first-child{width:16%}
+  table.q th:last-child{width:31%}
+  .st{font-size:11px;padding:3px 6px;gap:5px}
+  .demo-label{font-size:0;gap:0}
+  .termbar{font-size:12px}
+  .term{border-radius:12px}
+  .life-head{font-size:15px}
+  .life li{padding:6px;gap:0 8px;font-size:13px}
+  .life li code{font-size:11px;margin-left:6px}
+  .codehead .file{display:none}
+  .copy{margin-left:auto;padding:0;width:36px}
+  .copy span{display:none}
+  .codehead{gap:0;padding:5px}
+  [data-code=install] .tab,[data-code=sbdep] .tab{font-size:12px;padding:0 6px}
+  .growx{padding:12px}
+  .gx-code .ln{min-width:0;padding-inline:10px;white-space:pre-wrap;overflow-wrap:anywhere}
+  .gx-code .keep i{display:none}
+  .gx-code{font-size:12px}
+  .tab{font-size:13px;padding:0 10px}
+  pre{font-size:13px;padding:16px}
+}
+@media(max-width:370px){
+  .facts .icon,.query .icon,.st:before{display:none}
+  .termbar{padding-inline:8px;font-size:11px;gap:10px}
+  .live+.live{margin-left:-5px}
+  .tab{font-size:12px}
+  [data-code=install] .tab,[data-code=sbdep] .tab{font-size:11px;padding:0 4px}
+  .btn{padding-inline:10px;gap:4px}
+  table.q{font-size:11px}
+}
+@media(prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  .gx-code .flash{animation:none}
+}
+</style>
+</head>
+<body>
+
+<nav aria-label="Main"><div class="wrap">
+  <a class="logo" href="#top"><svg viewBox="0 0 128 128" aria-hidden="true"><circle cx="64" cy="64" r="57" fill="none" stroke="currentColor" stroke-width="9"/><path d="M78.90 35.68A32 32 0 1 1 49.10 35.68" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><circle cx="94.43" cy="54.11" r="10.5" fill="currentColor"/><circle cx="82.81" cy="89.89" r="10.5" fill="currentColor"/><circle cx="45.19" cy="89.89" r="10.5" fill="currentColor"/><circle cx="33.57" cy="54.11" r="10.5" fill="currentColor"/><circle cx="64.00" cy="32.00" r="10.5" fill="#f0642a"/></svg>kolbasa</a>
+  <button class="menu" type="button" aria-expanded="false" aria-controls="links" aria-label="Navigation menu"><svg class="icon menu-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg> <svg class="icon x" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
+  <div class="links" id="links">
+    <a href="#how">How it works</a><a href="#features">Features</a><a href="#modes">Scaling</a>
+    <a href="#spring">Spring Boot</a><a href="#install">Install</a>
+    <a href="docs/getting-started.html">Docs</a><a href="butcher.html">Butcher CLI</a>
+  </div>
+  <a class="gh" href="https://github.com/vgv/kolbasa"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.130-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.780-.2-3.640-.89-3.640-3.950 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a>
+</div></nav>
+
+<main>
+<header class="hero band" id="top"><div class="wrap">
+  <div class="top">
+    <div class="intro">
+      <a class="release" href="changelog.html"><span class="mono" id="release"></span>What's new <svg class="icon right" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></a>
+      <h1>Message queues<br>on <span>PostgreSQL</span></h1>
+      <p class="lead">Run background jobs in Java and Kotlin. Enqueue messages in the same transaction as your data, with retries and deduplication built in.</p>
+      <div class="cta">
+        <a class="btn primary" href="#install">Get started <svg class="icon arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
+        <a class="btn ghost" href="docs/getting-started.html"><svg class="icon book" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q8 3 2 5v15q6-2 10 1 4-3 10-1V5q-6-2-10 1v15"/></svg> Read the docs</a>
+      </div>
+      <div class="facts"><span><svg class="icon database" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a9 4 0 1 0 18 0 9 4 0 1 0-18 0v12a9 4 0 1 0 18 0V6M3 12a9 4 0 1 0 18 0"/></svg> PostgreSQL 10+</span><span><svg class="icon coffee" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h15v6a6 6 0 0 1-6 6H9a6 6 0 0 1-6-6zM18 10h1a3 3 0 0 1 0 6h-1M6 3v2m5-2v2m5-2v2"/></svg> JVM 17+</span><span><svg class="icon scale" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18m-5 0h10M4 7l16-3M5 7l-4 9q4 4 8 0L5 7m14-3-4 9q4 4 8 0l-4-9"/></svg> Apache 2.0</span></div>
+    </div>
+      <svg class="machine" viewBox="0 0 640 480" fill="none" aria-hidden="true">
+    <defs>
+      <pattern id="grid" width="96" height="48" x="32" y="14" patternUnits="userSpaceOnUse">
+        <path d="M0 0 96 48M96 0 0 48" stroke="#799dd9" stroke-opacity=".15" stroke-width=".8"/>
+        <circle cx="48" cy="24" r="1.25" fill="#83b5fa" opacity=".36"/>
+      </pattern>
+      <radialGradient id="fade"><stop offset=".45" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient>
+      <mask id="mesh"><ellipse cx="320" cy="242" rx="415" ry="265" fill="url(#fade)"/></mask>
+      <linearGradient id="face" x2=".8" y2="1">
+        <stop stop-color="#31496b"/><stop offset=".52" stop-color="#213856"/><stop offset="1" stop-color="#142440"/>
+      </linearGradient>
+      <linearGradient id="edge">
+        <stop stop-color="#283f61"/><stop offset=".04" stop-color="#192e4e"/><stop offset=".46" stop-color="#263c5c"/>
+        <stop offset=".49" stop-color="#314a6d"/><stop offset=".53" stop-color="#11223e"/><stop offset=".96" stop-color="#0c1a31"/><stop offset="1" stop-color="#1b3251"/>
+      </linearGradient>
+      <linearGradient id="rim" x2=".3" y2="1">
+        <stop stop-color="#5176aa"/><stop offset=".6" stop-color="#92b9e9"/><stop offset="1" stop-color="#537ebc"/>
+      </linearGradient>
+      <linearGradient id="amber">
+        <stop stop-color="#ff6620"/><stop offset=".48" stop-color="#ffb356"/><stop offset=".52" stop-color="#ff8137"/><stop offset="1" stop-color="#f55116"/>
+      </linearGradient>
+      <linearGradient id="orange">
+        <stop stop-color="#ff6c22"/><stop offset=".5" stop-color="#ff8d38"/><stop offset=".51" stop-color="#fa5e14"/><stop offset="1" stop-color="#d94310"/>
+      </linearGradient>
+      <linearGradient id="blue">
+        <stop stop-color="#639af6"/><stop offset=".5" stop-color="#87bdff"/><stop offset=".51" stop-color="#3b7bda"/><stop offset="1" stop-color="#2356ab"/>
+      </linearGradient>
+      <filter id="haze" x="-60%" y="-100%" width="220%" height="300%"><feGaussianBlur stdDeviation="9"/></filter>
+      <filter id="light" x="-60%" y="-100%" width="220%" height="300%"><feGaussianBlur stdDeviation="3"/></filter>
+      <path id="lid" d="M-145 -9 -18 -73Q0 -82 18 -73L145 -9Q163 0 145 9L18 73Q0 82 -18 73L-145 9Q-163 0 -145 -9Z"/>
+      <path id="front" d="M-154 0Q-154 5 -145 9L-18 73Q0 82 18 73L145 9Q154 5 154 0"/>
+      <g id="unit">
+        <path d="M-154 0V37Q-154 42 -145 46L-18 110Q0 119 18 110L145 46Q154 42 154 37V0" fill="url(#edge)" stroke="#44648e"/>
+        <use href="#lid" fill="url(#face)" stroke="url(#rim)" stroke-width="1.5"/>
+        <use href="#front" transform="translate(0 33)" stroke="#071225" opacity=".7"/>
+        <g transform="matrix(1 .505 0 1 -129 31)" fill="#081729">
+          <rect width="68" height="6" rx="3" stroke="#3b5573"/>
+          <path d="M4 3H28" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+          <circle cx="91" cy="3" r="3" fill="currentColor"/><circle cx="102" cy="3" r="3" fill="#58769d"/>
+        </g>
+        <g transform="matrix(1 -.505 0 1 77 51)" stroke="#050e20" stroke-linecap="round" stroke-width="3">
+          <path d="M0 0v12m6 -12v12m6 -12v12m6 -12v12m6 -12v12m6 -12v12m6 -12v12m6 -12v12m6 -12v12m6 -12v12"/>
+        </g>
+      </g>
+      <g id="packet" stroke-linejoin="round">
+        <path d="M-18 -9V10L0 19L18 10V-9" fill="currentColor" filter="url(#haze)" opacity=".8"/>
+        <path d="M-18 -9V10L0 19L18 10V-9" fill="inherit" stroke="currentColor"/>
+        <path d="M0 0V19" stroke="currentColor"/>
+        <path d="M-18 -9L0 -18L18 -9L0 0Z" fill="currentColor" stroke="white" stroke-opacity=".65"/>
+      </g>
+      <g id="trace" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M-46 93 198 215M-70 129 158 243M12 374 206 277M47 428 241 331M176 470 320 398" stroke="#5d82b6" opacity=".5"/>
+        <path d="M-36 146 55 191V219L117 250M-10 337 84 290V270L168 228M105 398V365L205 315M242 472V455L331 410" stroke="#709cd9" opacity=".52"/>
+        <path d="M35 338 193 259M144 423 271 359" stroke="currentColor" stroke-width="2" filter="url(#light)"/>
+        <path d="M35 338 193 259M144 423 271 359" stroke="currentColor" stroke-width="1.3"/>
+        <g fill="#0c192b" stroke="currentColor" stroke-width="1.5">
+          <ellipse cx="35" cy="338" rx="5" ry="3"/><ellipse cx="144" cy="423" rx="5" ry="3"/>
+        </g>
+        <g fill="currentColor"><circle cx="103" cy="304" r="3"/><circle cx="203" cy="393.5" r="2.5"/></g>
+        <g fill="#81a6d0"><circle cx="105" cy="398" r="2.5"/><circle cx="117" cy="250" r="2"/><circle cx="84" cy="290" r="2.5"/></g>
+      </g>
+    </defs>
+    <g mask="url(#mesh)">
+      <rect x="-96" y="-24" width="832" height="540" fill="url(#grid)"/>
+      <use href="#trace" color="#ff853c"/><use href="#trace" transform="translate(640 0) scale(-1 1)" color="#71acff"/>
+    </g>
+    <g transform="translate(320 165)">
+      <use href="#lid" transform="translate(0 165) scale(1.09)" fill="#030911" filter="url(#haze)"/>
+      <use href="#lid" y="154" fill="#0c162a" stroke="#4a76bc"/>
+      <use href="#unit" y="110" color="#81bdff"/>
+      <use href="#lid" y="102" stroke="#5c9aff" stroke-width="9" filter="url(#light)"/>
+      <use href="#lid" y="102" stroke="#a2cfff" stroke-width="3"/>
+      <use href="#unit" y="55" color="#ff9851"/>
+      <use href="#lid" y="47" stroke="#fc541a" stroke-width="18" filter="url(#haze)"/>
+      <use href="#lid" y="47" stroke="url(#amber)" stroke-width="10"/>
+      <use href="#lid" y="47" stroke="#ffda91" stroke-width="2"/>
+      <use href="#unit" color="#ff9851"/>
+      <use href="#lid" transform="scale(.92)" stroke="#688db7" stroke-opacity=".6"/>
+      <!-- PostgreSQL mark via Simple Icons, https://wiki.postgresql.org/wiki/Logo -->
+      <g transform="scale(4.9 3.5) translate(-12 -12)" fill="#e1efff"><path d="M23.5594 14.7228a.5269.5269 0 0 0-.0563-.1191c-.139-.2632-.4768-.3418-1.0074-.2321-1.6533.3411-2.2935.1312-2.5256-.0191 1.342-2.0482 2.445-4.522 3.0411-6.8297.2714-1.0507.7982-3.5237.1222-4.7316a1.5641 1.5641 0 0 0-.1509-.235C21.6931.9086 19.8007.0248 17.5099.0005c-1.4947-.0158-2.7705.3461-3.1161.4794a9.449 9.449 0 0 0-.5159-.0816 8.044 8.044 0 0 0-1.3114-.1278c-1.1822-.0184-2.2038.2642-3.0498.8406-.8573-.3211-4.7888-1.645-7.2219.0788C.9359 2.1526.3086 3.8733.4302 6.3043c.0409.818.5069 3.334 1.2423 5.7436.4598 1.5065.9387 2.7019 1.4334 3.582.553.9942 1.1259 1.5933 1.7143 1.7895.4474.1491 1.1327.1441 1.8581-.7279.8012-.9635 1.5903-1.8258 1.9446-2.2069.4351.2355.9064.3625 1.39.3772a.0569.0569 0 0 0 .0004.0041 11.0312 11.0312 0 0 0-.2472.3054c-.3389.4302-.4094.5197-1.5002.7443-.3102.064-1.1344.2339-1.1464.8115-.0025.1224.0329.2309.0919.3268.2269.4231.9216.6097 1.015.6331 1.3345.3335 2.5044.092 3.3714-.6787-.017 2.231.0775 4.4174.3454 5.0874.2212.5529.7618 1.9045 2.4692 1.9043.2505 0 .5263-.0291.8296-.0941 1.7819-.3821 2.5557-1.1696 2.855-2.9059.1503-.8707.4016-2.8753.5388-4.1012.0169-.0703.0357-.1207.057-.1362.0007-.0005.0697-.0471.4272.0307a.3673.3673 0 0 0 .0443.0068l.2539.0223.0149.001c.8468.0384 1.9114-.1426 2.5312-.4308.6438-.2988 1.8057-1.0323 1.5951-1.6698zM2.371 11.8765c-.7435-2.4358-1.1779-4.8851-1.2123-5.5719-.1086-2.1714.4171-3.6829 1.5623-4.4927 1.8367-1.2986 4.8398-.5408 6.108-.13-.0032.0032-.0066.0061-.0098.0094-2.0238 2.044-1.9758 5.536-1.9708 5.7495-.0002.0823.0066.1989.0162.3593.0348.5873.0996 1.6804-.0735 2.9184-.1609 1.1504.1937 2.2764.9728 3.0892.0806.0841.1648.1631.2518.2374-.3468.3714-1.1004 1.1926-1.9025 2.1576-.5677.6825-.9597.5517-1.0886.5087-.3919-.1307-.813-.5871-1.2381-1.3223-.4796-.839-.9635-2.0317-1.4155-3.5126zm6.0072 5.0871c-.1711-.0428-.3271-.1132-.4322-.1772.0889-.0394.2374-.0902.4833-.1409 1.2833-.2641 1.4815-.4506 1.9143-1.0002.0992-.126.2116-.2687.3673-.4426a.3549.3549 0 0 0 .0737-.1298c.1708-.1513.2724-.1099.4369-.0417.156.0646.3078.26.3695.4752.0291.1016.0619.2945-.0452.4444-.9043 1.2658-2.2216 1.2494-3.1676 1.0128zm2.094-3.988-.0525.141c-.133.3566-.2567.6881-.3334 1.003-.6674-.0021-1.3168-.2872-1.8105-.8024-.6279-.6551-.9131-1.5664-.7825-2.5004.1828-1.3079.1153-2.4468.079-3.0586-.005-.0857-.0095-.1607-.0122-.2199.2957-.2621 1.6659-.9962 2.6429-.7724.4459.1022.7176.4057.8305.928.5846 2.7038.0774 3.8307-.3302 4.7363-.084.1866-.1633.3629-.2311.5454zm7.3637 4.5725c-.0169.1768-.0358.376-.0618.5959l-.146.4383a.3547.3547 0 0 0-.0182.1077c-.0059.4747-.054.6489-.115.8693-.0634.2292-.1353.4891-.1794 1.0575-.11 1.4143-.8782 2.2267-2.4172 2.5565-1.5155.3251-1.7843-.4968-2.0212-1.2217a6.5824 6.5824 0 0 0-.0769-.2266c-.2154-.5858-.1911-1.4119-.1574-2.5551.0165-.5612-.0249-1.9013-.3302-2.6462.0044-.2932.0106-.5909.019-.8918a.3529.3529 0 0 0-.0153-.1126 1.4927 1.4927 0 0 0-.0439-.208c-.1226-.4283-.4213-.7866-.7797-.9351-.1424-.059-.4038-.1672-.7178-.0869.067-.276.1831-.5875.309-.9249l.0529-.142c.0595-.16.134-.3257.213-.5012.4265-.9476 1.0106-2.2453.3766-5.1772-.2374-1.0981-1.0304-1.6343-2.2324-1.5098-.7207.0746-1.3799.3654-1.7088.5321a5.6716 5.6716 0 0 0-.1958.1041c.0918-1.1064.4386-3.1741 1.7357-4.4823a4.0306 4.0306 0 0 1 .3033-.276.3532.3532 0 0 0 .1447-.0644c.7524-.5706 1.6945-.8506 2.802-.8325.4091.0067.8017.0339 1.1742.081 1.939.3544 3.2439 1.4468 4.0359 2.3827.8143.9623 1.2552 1.9315 1.4312 2.4543-1.3232-.1346-2.2234.1268-2.6797.779-.9926 1.4189.543 4.1729 1.2811 5.4964.1353.2426.2522.4522.2889.5413.2403.5825.5515.9713.7787 1.2552.0696.087.1372.1714.1885.245-.4008.1155-1.1208.3825-1.0552 1.717-.0123.1563-.0423.4469-.0834.8148-.0461.2077-.0702.4603-.0994.7662zm.8905-1.6211c-.0405-.8316.2691-.9185.5967-1.0105a2.8566 2.8566 0 0 0 .135-.0406 1.202 1.202 0 0 0 .1342.103c.5703.3765 1.5823.4213 3.0068.1344-.2016.1769-.5189.3994-.9533.6011-.4098.1903-1.0957.333-1.7473.3636-.7197.0336-1.0859-.0807-1.1721-.151zm.5695-9.2712c-.0059.3508-.0542.6692-.1054 1.0017-.055.3576-.112.7274-.1264 1.1762-.0142.4368.0404.8909.0932 1.3301.1066.887.216 1.8003-.2075 2.7014a3.5272 3.5272 0 0 1-.1876-.3856c-.0527-.1276-.1669-.3326-.3251-.6162-.6156-1.1041-2.0574-3.6896-1.3193-4.7446.3795-.5427 1.3408-.5661 2.1781-.463zm.2284 7.0137a12.3762 12.3762 0 0 0-.0853-.1074l-.0355-.0444c.7262-1.1995.5842-2.3862.4578-3.4385-.0519-.4318-.1009-.8396-.0885-1.2226.0129-.4061.0666-.7543.1185-1.0911.0639-.415.1288-.8443.1109-1.3505.0134-.0531.0188-.1158.0118-.1902-.0457-.4855-.5999-1.938-1.7294-3.253-.6076-.7073-1.4896-1.4972-2.6889-2.0395.5251-.1066 1.2328-.2035 2.0244-.1859 2.0515.0456 3.6746.8135 4.8242 2.2824a.908.908 0 0 1 .0667.1002c.7231 1.3556-.2762 6.2751-2.9867 10.5405zm-8.8166-6.1162c-.025.1794-.3089.4225-.6211.4225a.5821.5821 0 0 1-.0809-.0056c-.1873-.026-.3765-.144-.5059-.3156-.0458-.0605-.1203-.178-.1055-.2844.0055-.0401.0261-.0985.0925-.1488.1182-.0894.3518-.1226.6096-.0867.3163.0441.6426.1938.6113.4186zm7.9305-.4114c.0111.0792-.049.201-.1531.3102-.0683.0717-.212.1961-.4079.2232a.5456.5456 0 0 1-.075.0052c-.2935 0-.5414-.2344-.5607-.3717-.024-.1765.2641-.3106.5611-.352.297-.0414.6111.0088.6356.1851z"/></g>
+    </g>
+    <g stroke-width="2" mask="url(#mesh)">
+      <path d="M-12 77 166 166" stroke="#fa6c26" filter="url(#light)"/>
+      <path d="M-12 77 166 166" stroke="#ff914a"/>
+      <path d="M474 166 652 77" stroke="#438dff" filter="url(#light)"/>
+      <path d="M474 166 652 77" stroke="#8ac4ff"/>
+    </g>
+    <g fill="url(#orange)" color="#ffbc70">
+      <use href="#packet" x="24" y="95"/><use href="#packet" x="80" y="123"/><use href="#packet" x="136" y="151"/>
+    </g>
+    <g fill="url(#blue)" color="#b4ddff">
+      <use href="#packet" x="504" y="151"/><use href="#packet" x="560" y="123"/><use href="#packet" x="616" y="95"/>
+    </g>
+  </svg>
+
+  </div>
+
+  <div class="term" role="group" aria-label="Simulated email queue">
+    <div class="termbar">
+      <div class="query"><svg class="icon database" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a9 4 0 1 0 18 0 9 4 0 1 0-18 0v12a9 4 0 1 0 18 0V6M3 12a9 4 0 1 0 18 0"/></svg> <code><b>SELECT</b> * <b>FROM</b> q_emails;</code></div>
+      <span class="demo-label" id="demo-label">Live demo</span>
+      <button class="live" id="live" type="button" aria-label="Autoplay"><svg class="icon play" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4v16l13-8z" fill="currentColor"/></svg> <svg class="icon pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3v14H7zM14 5h3v14h-3z" fill="currentColor"/></svg></button>
+      <button class="live" id="step" type="button" aria-label="Next step" title="Next step"><svg class="icon step" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7zM19 5v14" fill="currentColor"/></svg></button>
+    </div>
+    <div class="termbody">
+      <div class="tbl"><table class="q" aria-label="Messages in q_emails">
+        <thead><tr><th>id</th><th>data</th><th>status</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table></div>
+      <div class="life">
+        <div class="life-head">Life of a message <span class="mono">q_emails_dlq <b id="c-dlq">0</b></span></div>
+        <ol id="life">
+          <li class="send"><i><svg class="icon send" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 3 10l8 3 3 8zM11 13 21 3"/></svg></i><b>Enqueue<code>producer.send()</code></b><span>A new row is ready for a worker.</span></li>
+          <li class="recv"><i><svg class="icon inbox" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12l3-9h12l3 9v8H3zM3 12h5l2 3h4l2-3h5"/></svg></i><b>Receive<code>consumer.receive()</code></b><span>One worker takes the row. Others skip it.</span></li>
+          <li class="del"><i><svg class="icon check" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l5 5L20 6"/></svg></i><b>Acknowledge<code>consumer.delete()</code></b><span>The worker deletes the row after success.</span></li>
+          <li class="retry"><i><svg class="icon retry" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10a9 9 0 1 1 2 8M3 4v6h6"/></svg></i><b>Retry</b><span>After the timeout, the job is available again.</span></li>
+          <li class="dlq"><i><svg class="icon archive" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h18v5H3zM5 8v12h14V8m-9 4h4"/></svg></i><b>Dead letter</b><span>The next sweep moves failed jobs to the DLQ.</span></li>
+        </ol>
+      </div>
+    </div>
+  </div>
+  <a class="state-link" href="docs/message-state-transitions.html">Explore message states <svg class="icon arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
+</div></header>
+
+<section class="band" id="how"><div class="wrap grid2">
+  <div>
+    <span class="kick">How it works</span>
+    <h2>One table per queue</h2>
+    <p class="sub">kolbasa creates and maintains a PostgreSQL table for each queue. Sending a message inserts a row. Acknowledging it deletes that row.</p>
+    <div class="points">
+      <div><svg class="icon database" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6a9 4 0 1 0 18 0 9 4 0 1 0-18 0v12a9 4 0 1 0 18 0V6M3 12a9 4 0 1 0 18 0"/></svg><h3>Use your existing database</h3><p>Your backups and replicas cover the queue. No broker, extensions or superuser privileges required.</p></div>
+      <div><svg class="icon terminal" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5l7 7-7 7m9-1h7"/></svg><h3>Inspect messages with SQL</h3><p>Count pending jobs, debug failures and filter messages by your own typed fields.</p></div>
+    </div>
+  </div>
+  <div class="codebox" data-code="basic"></div>
+</div></section>
+
+<section class="band alt" id="features"><div class="wrap">
+  <span class="kick">Features</span>
+  <h2>Message delivery and monitoring</h2>
+  <div class="grid3 feat">
+    <div><h3><svg class="icon send" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 3 3 10l8 3 3 8zM11 13 21 3"/></svg> Sending</h3><ul>
+      <li><b>Deduplication</b><span>Reject or skip duplicates using a unique key.</span></li>
+      <li><b>Scheduled delivery</b><span>Choose when a message becomes visible to workers.</span></li>
+      <li><b>Batch sends</b><span>Send thousands of messages per call. Roll back the batch, stop on failure or keep the successful inserts.</span></li>
+      <li><b>Enqueue from SQL</b><span>An opt-in <code>q_&lt;name&gt;_put(...)</code> function for triggers, stored functions and batch jobs.</span></li>
+    </ul></div>
+    <div><h3><svg class="icon inbox" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12l3-9h12l3 9v8H3zM3 12h5l2 3h4l2-3h5"/></svg> Receiving</h3><ul>
+      <li><b>Filtering and sorting</b><span>Use the type-safe DSL to select jobs for one user or process urgent jobs first.</span></li>
+      <li><b>Visibility timeout and attempts</b><span>Unacknowledged messages return to the queue. You set the retry limit.</span></li>
+      <li><b>Dead-letter queues</b><span>Keep messages that exhaust their retries so you can inspect failures.</span></li>
+      <li><b>Archive queues</b><span>Save successfully processed messages for audits and replay.</span></li>
+    </ul></div>
+    <div><h3><svg class="icon chart" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3v17h17M9 15v-4m5 4V5m5 10V8"/></svg> Operations</h3><ul>
+      <li><b>Mutator and Inspector</b><span>Update queued messages, count them and diagnose failures.</span></li>
+      <li><b>Metrics</b><span>Export metrics to Prometheus, OTLP or Datadog through Micrometer.</span></li>
+      <li><b>Tracing</b><span>Follow sends and receives across services with OpenTelemetry spans.</span></li>
+      <li><b>SQL dump</b><span>See the SQL statements kolbasa runs against your database.</span></li>
+    </ul></div>
+  </div>
+</div></section>
+
+<section class="band" id="modes"><div class="wrap">
+  <span class="kick">Scaling</span>
+  <h2>From one database to a cluster</h2>
+  <p class="sub">Start with one PostgreSQL database. As traffic grows, distribute the same queue across up to 1,024 shards on multiple servers.</p>
+  <div class="growx" id="growx">
+    <div class="gx-head"><div class="seg" role="group" aria-label="Deployment"><button type="button" data-gm="one" aria-pressed="true">One database</button><button type="button" data-gm="cluster" aria-pressed="false">Cluster</button></div><span class="gx-cap" id="gxcap"></span></div>
+    <div class="gx-body"><pre class="gx-code" id="gxcode"></pre><div class="gx-fig"><svg id="gxsvg" viewBox="0 0 520 300" role="img" aria-label="Message routing from your service to PostgreSQL"></svg></div></div>
+    <p class="same"><b>Keep your business logic.</b> Only the producer and consumer setup changes. Each table has a shard column from the start, so <a href="butcher.html">Butcher CLI</a> can move shards between live nodes.</p>
+  </div>
+  <div class="modes">
+    <div><span class="kick">Transactional outbox</span><h3>Commit the order and its message</h3><p>Use the same JDBC connection for both writes. If the order rolls back, so does the message.</p><div class="codebox" data-code="outbox"></div></div>
+    <div><span class="kick">Cluster</span><h3>Scale out without a broker</h3><p>The library routes messages to the right PostgreSQL node. Producers and consumers keep the same interfaces.</p><div class="codebox" data-code="cluster"></div></div>
+    <div class="pipecard"><div><span class="kick">Pipes</span><h3>Keep the outbox, add the cluster</h3><p>Write to a local outbox and use <code>QueuePipe</code> to forward messages to a cluster. Filter or transform them along the way. Consumers read from the cluster, leaving the application database free for business queries.</p></div><div class="codebox" data-code="pipe"></div></div>
+  </div>
+</div></section>
+
+<section class="band alt" id="spring"><div class="wrap">
+  <span class="kick">Integration</span>
+  <h2>Spring Boot 4</h2>
+  <p class="sub">The starter sets up your queues, registers injectable beans and manages workers throughout the application lifecycle.</p>
+  <ol class="steps">
+    <li><div class="stxt"><h3><span class="num">1</span>Add the starter</h3><p>The starter includes the core library and supports Spring Boot 4.x.</p></div><div class="codebox" data-code="sbdep"></div></li>
+    <li><div class="stxt"><h3><span class="num">2</span>Declare your queues</h3><p>Define a settings bean to enable the starter. It creates or updates queue tables after Flyway and Liquibase run.</p></div><div class="codebox" data-code="sbconf"></div></li>
+    <li><div class="stxt"><h3><span class="num">3</span>Send and handle</h3><p>Inject <code>Producer</code> to send messages and declare a <code>QueueWorker</code> bean to handle them. Spring starts the worker when the application is ready and stops it first on shutdown.</p></div><div class="codebox" data-code="sbuse"></div></li>
+  </ol>
+  <p class="opt">Metrics through Actuator and tracing through <code>kolbasa-opentelemetry</code> plug in on their own. In tests, <code>kolbasa.workers.auto-startup=false</code> keeps workers stopped. <a href="docs/spring-boot.html">Spring Boot docs</a></p>
+  <div class="nospring">
+    <div><h3>Without Spring</h3><p>Use <code>QueueWorker</code> in any JVM service. Call <code>start()</code> and <code>stop()</code> yourself. The worker runs batches on its own threads, acknowledges handled messages and backs off on errors.</p></div>
+    <div class="codebox" data-code="worker"></div>
+  </div>
+</div></section>
+
+<section class="band" id="install"><div class="wrap inst">
+  <div>
+    <h2>Install</h2>
+    <p class="sub">Add the library and call <code>SchemaHelpers.createOrUpdateQueues</code> at startup. It’s safe to run on every boot.</p>
+    <div class="codebox" data-code="install" style="margin-top:24px"></div>
+    <p class="opt">Use the same version for the optional <a href="#spring">Spring Boot starter</a> and <code>kolbasa-opentelemetry</code> tracing module.</p>
+  </div>
+  <div>
+    <h2>Run the examples</h2>
+    <p class="sub">Try a complete Kotlin or Java example. Testcontainers starts PostgreSQL for you using Docker.</p>
+    <div class="codebox cmd"><div class="codehead"><span class="lang">shell</span></div><pre id="cmd">git clone https://github.com/vgv/kolbasa
+cd kolbasa
+./gradlew example -Pname=SimpleExample</pre></div>
+    <p class="opt">Add <code>-Plang=java</code> for the Java twin. <a href="https://github.com/vgv/kolbasa/tree/main/examples/src/main/kotlin/kolbasa/example">All examples</a></p>
+  </div>
+</div></section>
+
+<section class="close band"><div class="wrap">
+  <div><h2>Build your first queue</h2><p>Follow the guide from schema setup to your first background job.</p></div>
+  <div class="cta"><a class="btn primary" href="docs/getting-started.html">Read the docs <svg class="icon arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a><a class="btn ghost" href="https://github.com/vgv/kolbasa">View on GitHub</a></div>
+</div></section>
+
+</main>
+<footer><div class="wrap">
+  <a href="docs/getting-started.html">Docs</a>
+  <a href="butcher.html">Butcher</a>
+  <a href="changelog.html">Changelog</a>
+  <a href="https://github.com/vgv/kolbasa">GitHub</a>
+  <a href="https://central.sonatype.com/artifact/io.github.vgv/kolbasa">Maven Central</a>
+  <span class="end">Apache License 2.0</span>
+</div></footer>
+
+<script>
+{
+const V = '0.240.0';
+document.getElementById('release').textContent = 'v' + V;
+const menu = document.querySelector('.menu');
+const closeMenu = () => menu.setAttribute('aria-expanded', 'false');
+menu.addEventListener('click', () => menu.setAttribute('aria-expanded', String(menu.getAttribute('aria-expanded') !== 'true')));
+document.addEventListener('click', e => { if (!menu.contains(e.target)) closeMenu(); });
+document.addEventListener('focusin', e => { if (!e.target.closest('nav')) closeMenu(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && menu.getAttribute('aria-expanded') === 'true') {
+    closeMenu();
+    menu.focus();
+  }
+});
+
+const CODE = {
+  basic: {file: 'Emails', tabs: {
+    Kotlin: `val queue = Queue.of("emails", PredefinedDataTypes.String)
+SchemaHelpers.createOrUpdateQueues(dataSource, queue)
+
+val producer = DatabaseProducer(dataSource)
+producer.send(queue, "welcome:user/4182")
+    .throwExceptionIfAny()
+
+val consumer = DatabaseConsumer(dataSource)
+consumer.receive(queue)?.let { message ->
+    sendEmail(message.data)
+    consumer.delete(queue, message) // acknowledge
+}`,
+    Java: `var queue = Queue.of("emails", PredefinedDataTypes.String);
+SchemaHelpers.createOrUpdateQueues(dataSource, queue);
+
+var producer = new DatabaseProducer(dataSource);
+producer.send(queue, "welcome:user/4182")
+    .throwExceptionIfAny();
+
+var consumer = new DatabaseConsumer(dataSource);
+var message = consumer.receive(queue);
+if (message != null) {
+    sendEmail(message.getData());
+    consumer.delete(queue, message); // acknowledge
+}`}},
+  worker: {file: 'Worker', tabs: {
+    Kotlin: `val consumer = DatabaseConsumer(dataSource)
+val processor = QueueProcessor(queue, consumer) { message ->
+    sendEmail(message.data)
+    HandleResult.DONE
+}
+
+val worker = QueueWorker(processor, QueueWorkerOptions(threads = 3))
+worker.start()
+// ...
+worker.stop(Duration.ofSeconds(10))`,
+    Java: `var consumer = new DatabaseConsumer(dataSource);
+var processor = new QueueProcessor<>(queue, consumer, QueueProcessorOptions.DEFAULT, message -> {
+    sendEmail(message.getData());
+    return HandleResult.DONE;
+});
+
+var options = QueueWorkerOptions.builder().threads(3).build();
+var worker = new QueueWorker(processor, options);
+worker.start();
+// ...
+worker.stop(Duration.ofSeconds(10));`}},
+  sbdep: {file: '', plain: true, tabs: {
+    'Gradle (Kotlin)': `implementation("io.github.vgv:kolbasa-spring-boot-4-starter:${V}")`,
+    'Gradle (Groovy)': `implementation "io.github.vgv:kolbasa-spring-boot-4-starter:${V}"`,
+    Maven: `<dependency>
+    <groupId>io.github.vgv</groupId>
+    <artifactId>kolbasa-spring-boot-4-starter</artifactId>
+    <version>${V}</version>
+</dependency>`}},
+  sbconf: {file: 'KolbasaConfig', tabs: {
+    Kotlin: `@Configuration
+class KolbasaConfig {
+    @Bean
+    fun kolbasaStandaloneSettings() =
+        KolbasaStandaloneSettings(queues = listOf(ORDERS, EMAILS))
+}`,
+    Java: `@Configuration
+class KolbasaConfig {
+    @Bean
+    KolbasaStandaloneSettings kolbasaStandaloneSettings() {
+        return KolbasaStandaloneSettings.builder(List.of(ORDERS, EMAILS)).build();
+    }
+}`}},
+  sbuse: {file: 'Emails', tabs: {
+    Kotlin: `// send: inject the Producer interface
+@Service
+class Signup(private val producer: Producer) {
+    fun register(user: User) {
+        producer.send(EMAILS, user.email).throwExceptionIfAny()
+    }
+}
+
+// handle: a QueueWorker bean, started for you
+@Bean
+fun emailWorker(consumer: Consumer) = QueueWorker(
+    QueueProcessor(EMAILS, consumer) { message ->
+        sendEmail(message.data)
+        HandleResult.DONE
+    }
+)`,
+    Java: `// send: inject the Producer interface
+@Service
+class Signup {
+    private final Producer producer;
+    Signup(Producer producer) { this.producer = producer; }
+
+    void register(User user) {
+        producer.send(EMAILS, user.getEmail()).throwExceptionIfAny();
+    }
+}
+
+// handle: a QueueWorker bean, started for you
+@Bean
+QueueWorker emailWorker(Consumer consumer) {
+    return new QueueWorker(new QueueProcessor<>(EMAILS, consumer,
+        QueueProcessorOptions.DEFAULT, message -> {
+            sendEmail(message.getData());
+            return HandleResult.DONE;
+        }));
+}`}},
+  outbox: {file: 'Outbox', tabs: {
+    Kotlin: `val producer = ConnectionAwareDatabaseProducer()
+
+dataSource.inTransaction { connection ->
+    insertOrder(connection, order)
+    // same connection, same transaction
+    producer.send(connection, outbox,
+        SendMessage(order, MetaValues.of(REGION.value("eu"))))
+        .throwExceptionIfAny()
+}`,
+    Java: `var producer = new ConnectionAwareDatabaseProducer();
+
+JdbcHelpers.inTransaction(dataSource, connection -> {
+    insertOrder(connection, order);
+    // same connection, same transaction
+    producer.send(connection, outbox,
+        new SendMessage<>(order, MetaValues.of(REGION.value("eu"))))
+        .throwExceptionIfAny();
+    return null;
+});`}},
+  cluster: {file: 'Cluster', tabs: {
+    Kotlin: `val nodes = listOf(nodeA, nodeB, nodeC)
+val cluster = Cluster(nodes, listOf(ORDERS))
+ClusterTopologyUpdater(cluster).start()
+
+// the same interfaces as standalone
+val producer: Producer = ClusterProducer(cluster)
+val consumer: Consumer = ClusterConsumer(cluster)`,
+    Java: `var nodes = List.of(nodeA, nodeB, nodeC);
+var cluster = new Cluster(nodes, List.of(ORDERS));
+new ClusterTopologyUpdater(cluster).start();
+
+// the same interfaces as standalone
+Producer producer = new ClusterProducer(cluster);
+Consumer consumer = new ClusterConsumer(cluster);`}},
+  pipe: {file: 'Routing', tabs: {
+    Kotlin: `val source = PipeSource(outbox, DatabaseConsumer(appDb))
+val europe = PipeTarget(ordersEu, ClusterProducer(euCluster))
+val options = QueuePipeOptions.AS_IS_DEFAULT.copy(
+    receiveOptions = ReceiveOptions(filter = REGION eq "eu"))
+
+QueueWorker(QueuePipe.asIs(source, europe, options)).start()`,
+    Java: `var source = new PipeSource<>(outbox, new DatabaseConsumer(appDb));
+var europe = new PipeTarget<>(ordersEu, new ClusterProducer(euCluster));
+var options = QueuePipeOptions.builder()
+    .receiveOptions(ReceiveOptions.builder().filter(eq(REGION, "eu")).build())
+    .build();
+
+new QueueWorker(QueuePipe.asIs(source, europe, options)).start();`}},
+  install: {file: '', plain: true, tabs: {
+    'Gradle (Kotlin)': `implementation("io.github.vgv:kolbasa:${V}")`,
+    'Gradle (Groovy)': `implementation "io.github.vgv:kolbasa:${V}"`,
+    Maven: `<dependency>
+    <groupId>io.github.vgv</groupId>
+    <artifactId>kolbasa</artifactId>
+    <version>${V}</version>
+</dependency>`}}
+};
+
+const esc = s => s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const RX = /("(?:[^"\\]|\\.)*")|(\/\/.*)|(@\w+)|\b(val|var|fun|new|return|if|else|null|true|false|class|object|private|final|void|for|in|is|this|override|static|public)\b|\b(\d+(?:\.\d+)?)\b|(?<=[(,]\s*)([a-z]\w*)(?=\s*=(?!=))|\b([A-Z]\w*)\b|\b([a-z_]\w*)(?=\s*\()|(?<=\.)([a-z_]\w*)\b/g;
+const hl = (src, plain) => {
+  if (plain) return esc(src);
+  let out = '', last = 0, m;
+  RX.lastIndex = 0;
+  while ((m = RX.exec(src))) {
+    out += esc(src.slice(last, m.index));
+    const cls = m[1] ? 's' : m[2] ? 'c' : m[3] ? 'a' : m[4] ? 'k' : m[5] ? 'n' : m[6] ? 'p' : m[7] ? 't' : m[8] ? 'f' : 'p';
+    out += `<span class="tk-${cls}">${esc(m[0])}</span>`;
+    last = RX.lastIndex;
+  }
+  return out + esc(src.slice(last));
+};
+
+let lang = 'Kotlin';
+try { lang = localStorage.getItem('kolbasa-lang') || 'Kotlin'; } catch (e) {}
+
+const boxes = [...document.querySelectorAll('[data-code]')];
+const showExample = (box, name) => {
+  const spec = CODE[box.dataset.code];
+  box.querySelectorAll('[data-tab]').forEach(button => {
+    button.setAttribute('aria-pressed', String(button.dataset.tab === name));
+  });
+  box.querySelector('.file').textContent = spec.file ? spec.file + (name === 'Java' ? '.java' : '.kt') : '';
+  box.querySelector('code').innerHTML = hl(spec.tabs[name], spec.plain);
+  box.querySelector('pre').scrollLeft = 0;
+};
+for (const box of boxes) {
+  const spec = CODE[box.dataset.code], names = Object.keys(spec.tabs);
+  box.innerHTML = `<div class="codehead" role="group" aria-label="${spec.plain ? 'Build tool' : 'Language'}">
+    ${names.map(n => `<button class="tab" type="button" data-tab="${esc(n)}">${esc(n)}</button>`).join('')}
+    <span class="file"></span></div><pre><code></code></pre>`;
+  showExample(box, names.includes(lang) ? lang : names[0]);
+  box.querySelector('.codehead').addEventListener('click', e => {
+    const name = e.target.dataset.tab;
+    if (!name) return;
+    if (spec.plain) {
+      showExample(box, name);
+    } else {
+      try { localStorage.setItem('kolbasa-lang', name); } catch (err) {}
+      for (const other of boxes) {
+        if (!CODE[other.dataset.code].plain) showExample(other, name);
+      }
+    }
+  });
+}
+
+for (const head of document.querySelectorAll('.codehead')) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'copy';
+  btn.innerHTML = `<svg class="icon duplicate" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></svg>
+    <svg class="icon check" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l5 5L20 6"/></svg><span>Copy</span>`;
+  head.append(btn);
+  const label = text => {
+    btn.setAttribute('aria-label', text);
+    btn.title = text;
+    btn.querySelector('span').textContent = text;
+  };
+  label('Copy');
+  let reset;
+  btn.addEventListener('click', async () => {
+    const pre = head.nextElementSibling;
+    clearTimeout(reset);
+    try {
+      await navigator.clipboard.writeText(pre.textContent);
+      btn.classList.add('copied');
+      label('Copied');
+    } catch (e) {
+      window.getSelection().selectAllChildren(pre);
+      label('Selected');
+    }
+    reset = setTimeout(() => {
+      btn.classList.remove('copied');
+      label('Copy');
+    }, 1500);
+  });
+}
+
+const shl = src => src.split('\n').map(line => esc(line)
+  .replace(/^(\S+)/, '<span class="tk-f">$1</span>')
+  .replace(/(\s)(-{1,2}[\w-]+)(=?)/g, '$1<span class="tk-k">$2</span>$3')
+  .replace(/(https?:\/\/\S+)/g, '<span class="tk-s">$1</span>')).join('\n');
+const cmdEl = document.getElementById('cmd'); cmdEl.innerHTML = shl(cmdEl.textContent);
+
+/* live queue simulation: one slow step at a time; the matching stage on the right lights up */
+const S = {ready: 'Ready', flight: 'In flight', deleted: 'Deleted', dlq: 'To DLQ'};
+const KINDS = ['welcome:user/', 'receipt:order/', 'reset:user/', 'digest:user/'];
+const MAX = 6, TRIES = 3;
+let nextId = 1041, seed = 7, rows = [], dlqCount = 0, act = null;
+const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+const mk = () => { const id = nextId++; return {id, state: 'ready', tries: 0, data: KINDS[id % 4] + (4000 + Math.floor(rnd() * 5000)), poison: id % 7 === 6}; };
+for (let i = 0; i < MAX - 1; i++) rows.push(mk());
+const send = () => { const r = mk(); rows.push(r); act = {kind: 'send', id: r.id}; };
+const receive = () => {
+  const r = rows.find(x => x.state === 'ready');
+  r.state = 'flight'; r.tries++; act = {kind: 'recv', id: r.id};
+};
+const finish = () => {
+  const r = rows.find(x => x.state === 'flight');
+  if (!r.poison) { r.state = 'deleted'; r.leaving = true; act = {kind: 'del', id: r.id}; }
+  else if (r.tries < TRIES) { r.state = 'ready'; act = {kind: 'retry', id: r.id}; }
+  else { r.state = 'dlq'; r.leaving = true; dlqCount++; act = {kind: 'dlq', id: r.id}; }
+};
+const step = () => {
+  rows = rows.filter(r => !r.leaving);
+  if (rows.length < MAX) send();
+  else if (rows.some(r => r.state === 'flight')) finish();
+  else receive();
+};
+const tbody = document.getElementById('rows'), lifeEl = document.getElementById('life');
+const render = () => {
+  tbody.innerHTML = rows.map(r => {
+    const state = r.state === 'ready' && r.tries ? 'retry' : r.state;
+    const label = state === 'retry' ? `Retry ${r.tries + 1}/${TRIES}` : S[state];
+    return `<tr class="${r.id === act.id ? 'hot' : ''}${r.leaving ? ' gone' : ''}">
+      <td>${r.id}</td><td class="d">${esc(r.data)}</td><td><span class="st ${state}">${label}</span></td>
+    </tr>`;
+  }).join('');
+  lifeEl.querySelectorAll('li').forEach(li => {
+    const on = li.classList.contains(act.kind);
+    li.classList.toggle('on', on);
+    if (on) li.setAttribute('aria-current', 'step');
+    else li.removeAttribute('aria-current');
+  });
+  document.getElementById('c-dlq').textContent = dlqCount;
+};
+send();
+receive();
+render();
+
+const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+let running = !still, timer = null;
+const liveBtn = document.getElementById('live');
+const setLive = () => {
+  const status = document.getElementById('demo-label');
+  status.textContent = running ? 'Live demo' : 'Paused';
+  status.classList.toggle('paused', !running);
+  liveBtn.title = running ? 'Pause demo' : 'Play demo';
+  liveBtn.setAttribute('aria-pressed', String(running));
+  clearInterval(timer);
+  if (running) timer = setInterval(() => { if (!document.hidden) { step(); render(); } }, 3200);
+};
+liveBtn.addEventListener('click', () => { running = !running; setLive(); });
+document.getElementById('step').addEventListener('click', () => {
+  running = false;
+  setLive();
+  step();
+  render();
+});
+setLive();
+}
+
+/* grow: one database -> cluster, same code */
+{
+const root = document.getElementById('growx'), svg = document.getElementById('gxsvg'), codeEl = document.getElementById('gxcode'), cap = document.getElementById('gxcap');
+const CODEX = {
+  one: ['val producer: Producer = DatabaseProducer(dataSource)', 'val consumer: Consumer = DatabaseConsumer(dataSource)'],
+  cluster: ['val producer: Producer = ClusterProducer(cluster)', 'val consumer: Consumer = ClusterConsumer(cluster)']
+};
+const SAME = ['producer.send(ORDERS, order)', 'consumer.receive(ORDERS)?.let { handle(it) }'];
+const CAPS = {
+  one: 'Producers and consumers share a data source.',
+  cluster: 'The cluster routes each message to the node that owns its shard.'
+};
+const esc3 = t => t.replace(/[&<>]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'}[c]));
+const kw = t => esc3(t).replace(/\b(val)\b/g, '<b>$1</b>').replace(/\b(DatabaseProducer|DatabaseConsumer|ClusterProducer|ClusterConsumer)\b/g, '<em>$1</em>');
+const showCode = (m, flash) => {
+  codeEl.innerHTML = CODEX[m].map(l => `<span class="ln chg${flash ? ' flash' : ''}">${kw(l)}</span>`).join('')
+    + '<span class="ln"> </span>'
+    + SAME.map(l => `<span class="ln keep">${kw(l)}<i>unchanged</i></span>`).join('');
+};
+const NODES = [
+  {one: ['PostgreSQL', 'q_orders'], cl: ['node A', 'shards 0–341']},
+  {one: ['', ''], cl: ['node B', 'shards 342–682']},
+  {one: ['', ''], cl: ['node C', 'shards 683–1023']}
+];
+const POS = {one: [{y: 150, s: 1.15, o: 1, f: .8}, {y: 150, s: 1.15, o: 0, f: .8}, {y: 150, s: 1.15, o: 0, f: .8}], cluster: [{y: 52, s: .78, o: 1, f: .26}, {y: 150, s: .78, o: 1, f: .26}, {y: 248, s: .78, o: 1, f: .26}]};
+const CX = 400, SRC = {x: 168, y: 150}, CW = 150, CH = 78;
+let mode = 'one', from = POS.one, to = POS.one, t0 = 0, dots = [], lastSpawn = 0, sd = 5;
+const rr = () => (sd = sd * 16807 % 2147483647) / 2147483647;
+const ease = f => f < .5 ? 2 * f * f : 1 - ((-2 * f + 2) ** 2) / 2;
+const TR = 750;
+/* disk fill drains (or refills) a little after the servers move, so the change reads on its own */
+const cur = now => { const f = ease(Math.min(1, Math.max(0, (now - t0) / TR))), g = ease(Math.min(1, Math.max(0, (now - t0 - 250) / 1400))); return from.map((a, i) => ({y: a.y + (to[i].y - a.y) * f, s: a.s + (to[i].s - a.s) * f, o: a.o + (to[i].o - a.o) * f, f: a.f + (to[i].f - a.f) * g})); };
+const cyl = (n, p) => {
+  const w = CW, h = CH, ry = 12, lab = mode === 'one' ? n.one : n.cl;
+  const body = `M${-w / 2},${-h / 2} v${h} a${w / 2},${ry} 0 0 0 ${w},0 v${-h}`, yl = h / 2 - p.f * h, lw = w / 2 - 1;
+  return `<g transform="translate(${CX} ${p.y}) scale(${p.s})" opacity="${p.o}">`
+    + `<path d="M${-lw},${yl} V${h / 2} a${lw},${ry} 0 0 0 ${2 * lw},0 V${yl} Z" class="gx-liq"/>`
+    + `<ellipse cx="0" cy="${yl}" rx="${lw}" ry="${ry - 1}" class="gx-lt"/>`
+    + `<path d="${body}" class="gx-out"/>`
+    + `<ellipse cx="0" cy="${-h / 2}" rx="${w / 2}" ry="${ry}" class="gx-top"/>`
+    + `<text x="0" y="6" class="gx-n" text-anchor="middle">${lab[0]}</text>`
+    + `<text x="0" y="26" class="gx-s" text-anchor="middle">${lab[1]}</text></g>`;
+};
+const draw = now => {
+  const P = cur(now);
+  const wires = P.map(p => p.o > .02 ? `<path d="M${SRC.x},${SRC.y} C${SRC.x + 70},${SRC.y} ${CX - CW / 2 * p.s - 80},${p.y} ${CX - CW / 2 * p.s},${p.y}" class="gx-w" opacity="${p.o}"/>` : '').join('');
+  const svc = `<rect x="16" y="112" width="152" height="76" rx="12" class="gx-svc"/><text x="92" y="145" class="gx-n" text-anchor="middle">your service</text><text x="92" y="166" class="gx-s" text-anchor="middle">same code</text>`;
+  const ds = dots.map(d => {
+    const p = P[d.node], ex = CX - CW / 2 * p.s, f = Math.min(1, (now - d.t) / 900), e = ease(f);
+    /* follow the same cubic curve the wire is drawn with */
+    const u = 1 - e, b0 = u * u * u, b1 = 3 * u * u * e, b2 = 3 * u * e * e, b3 = e * e * e;
+    const x = b0 * SRC.x + b1 * (SRC.x + 70) + b2 * (ex - 80) + b3 * ex;
+    const y = b0 * SRC.y + b1 * SRC.y + b2 * p.y + b3 * p.y;
+    return `<circle cx="${x}" cy="${y}" r="7" class="gx-dot" opacity="${f < 1 ? 1 : Math.max(0, 1 - (now - d.t - 900) / 250)}"/>`;
+  }).join('');
+  svg.innerHTML = wires + svc + NODES.map((n, i) => cyl(n, P[i])).join('') + ds;
+};
+const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const setMode = m => {
+  if (m === mode) return;
+  const now = performance.now();
+  from = cur(now); to = POS[m]; t0 = still ? now - 1650 : now; mode = m;
+  root.querySelectorAll('[data-gm]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.gm === m)));
+  cap.textContent = CAPS[m];
+  showCode(m, true);
+  draw(now);
+};
+root.querySelectorAll('[data-gm]').forEach(b => b.addEventListener('click', () => setMode(b.dataset.gm)));
+showCode('one', false); cap.textContent = CAPS.one;
+let frame;
+const loop = now => {
+  if (!document.hidden) {
+    if (now - lastSpawn > 480) { lastSpawn = now; dots.push({t: now, node: mode === 'one' ? 0 : Math.floor(rr() * 3)}); }
+    dots = dots.filter(d => now - d.t < 1200);
+    draw(now);
+  }
+  frame = requestAnimationFrame(loop);
+};
+draw(performance.now());
+if (!still) {
+  new IntersectionObserver(([entry]) => {
+    cancelAnimationFrame(frame);
+    if (entry.isIntersecting) frame = requestAnimationFrame(loop);
+  }).observe(svg);
+}
+}
+</script>
+</body>
+</html>

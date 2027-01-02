@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 405" role="img" aria-label="Migrating shard 42 from node A to node B, after prepare and before finalize: the client already produces to node B; nobody consumes the shard; move drains the old rows of shard 42 from node A to node B.">
+<text class="dw-title" x="0" y="18" text-anchor="start">MIGRATING — shard #42 moving A → B  (after prepare, before finalize)</text>
+<rect class="dw-box " x="330" y="40" width="180" height="90" rx="10"/>
+<text class="dw-name" x="420" y="70" text-anchor="middle">client</text>
+<text class="dw-text" x="420" y="94" text-anchor="middle">producer</text>
+<text class="dw-text" x="420" y="116" text-anchor="middle">consumer</text>
+<path class="dw-arrow " d="M470,130 L470,155 Q470,165 480,165 L590,165 Q600,165 600,175 L600,200"/>
+<polygon class="dw-head " points="600,208 595,198 605,198"/>
+<text class="dw-label" x="482" y="155" text-anchor="start">produce</text>
+<path class="dw-arrow bad dash" d="M220,208 L220,175 Q220,165 230,165 L380,165 Q390,165 390,155 L390,132"/>
+<g class="dw-cross"><circle cx="305" cy="165" r="11"/><path d="M299,159 L311,171 M311,159 L299,171"/></g>
+<text class="dw-label bad" x="208" y="190" text-anchor="end">consume</text>
+<text class="dw-label bad" x="305" y="195" text-anchor="middle">no consumer</text>
+<rect class="dw-box idle" x="120" y="210" width="200" height="120" rx="10"/>
+<text class="dw-name" x="220" y="242" text-anchor="middle">node A</text>
+<text class="dw-text" x="220" y="270" text-anchor="middle">produce <tspan class="dw-bad">✗</tspan></text>
+<text class="dw-text" x="220" y="292" text-anchor="middle">consume <tspan class="dw-bad">✗</tspan></text>
+<text class="dw-label" x="220" y="314" text-anchor="middle">(old rows of #42)</text>
+<rect class="dw-box " x="500" y="210" width="200" height="120" rx="10"/>
+<text class="dw-name" x="600" y="242" text-anchor="middle">node B</text>
+<text class="dw-text" x="600" y="270" text-anchor="middle">produce <tspan class="dw-ok">✓</tspan></text>
+<text class="dw-text" x="600" y="292" text-anchor="middle">consume <tspan class="dw-bad">✗</tspan></text>
+<path class="dw-arrow brand" d="M322,265 L490,265"/>
+<polygon class="dw-head brand" points="498,265 488,270 488,260"/>
+<text class="dw-label brand" x="410" y="253" text-anchor="middle">move</text>
+<text class="dw-label" x="410" y="290" text-anchor="middle">drains rows</text>
+<text class="dw-label" x="0" y="372" text-anchor="start">Produce already writes to node B; consume is dead (no consumer) until finalize.</text>
+<text class="dw-label" x="0" y="394" text-anchor="start">move drains #42's old rows from A to B; A stops handling #42 once finalized.</text>
+</svg>

@@ -530,3 +530,54 @@ Highlights ([#142](https://github.com/vgv/kolbasa/pull/142)):
 
 - With `OpenTelemetryTracing`, the span of a `sendAsync()` had no parent and started a new trace, unless the executor
   carried the trace context itself. Now the caller's current span is always its parent.
+
+## [0.221.0](https://github.com/vgv/kolbasa/compare/v0.220.0...v0.221.0) - 2026-10-24
+
+Highlights ([#141](https://github.com/vgv/kolbasa/pull/141)):
+
+- The `Tracing` hook replaces `OpenTelemetryConfig`
+- New `trace_context` column in queue tables
+
+### Breaking changes
+
+- `OpenTelemetryConfig` and `Kolbasa.openTelemetryConfig` are removed. Set `Kolbasa.tracing` to an
+  `OpenTelemetryTracing` (package `kolbasa.stats.opentelemetry`) instead:
+  ```kotlin
+  Kolbasa.tracing = OpenTelemetryTracing(openTelemetry)
+  ```
+
+### Schema
+
+- `createOrUpdateQueues` adds a `trace_context` column to every queue table. Nothing reads or writes it yet.
+
+### Added
+
+- `Tracing` (package `kolbasa.stats.tracing`), a hook around every `send()` and `receive()` for any tracing system. It
+  can store a trace context with the sent messages and read it back on receive. Set it for the whole application with
+  `Kolbasa.tracing`, or for one producer or consumer with `ProducerOptions.tracing` and `ConsumerOptions.tracing`.
+
+### Changed
+
+- `Kolbasa.tracing` is read on every `send()` and `receive()`, so a change takes effect on the next call.
+  `Kolbasa.openTelemetryConfig` was read once and later changes were ignored.
+- The OpenTelemetry span of `send()` gives the operation as `send`, not `publish`, and both spans carry
+  `messaging.operation.name`.
+
+## [0.220.0](https://github.com/vgv/kolbasa/compare/v0.219.0...v0.220.0) - 2026-10-24
+
+Message timestamps are `Instant` ([#140](https://github.com/vgv/kolbasa/pull/140)).
+
+### Breaking changes
+
+- `Message.createdAt`, `processingAt` and `scheduledAt`, and `MessageResult.Mutated.scheduledAt` from the mutator, are
+  `java.time.Instant` now, not epoch milliseconds as `Long`. Call `toEpochMilli()` where you need the milliseconds.
+
+### Fixed
+
+- `receive()` without `ReceiveOptions.order` returned messages in no particular order, not the oldest first. With an
+  order, messages that sort the same came back in no particular order too. Now `receive()` returns the messages in the
+  order it picked them.
+- With OpenTelemetry on, `DatabaseProducer` and `DatabaseConsumer` made two spans for every `send()` and `receive()`.
+  Now they make one.
+- With OpenTelemetry on, a `send()` that returned failed messages had a span without an error, and a `receive()` that
+  threw had no span at all. Now both spans record the errors.

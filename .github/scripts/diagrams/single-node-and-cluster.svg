@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 292" role="img" aria-label="A single node holds every row of q_orders. A cluster of three nodes A, B and C each holds q_orders with a third of the 1024 shards: 0..340, 341..681 and 682..1023; together they are one logical orders queue.">
+<text class="dw-title" x="0" y="18" text-anchor="start">Single node</text>
+<text class="dw-title" x="220" y="18" text-anchor="start">Cluster (3 nodes)</text>
+<rect class="dw-box " x="0" y="40" width="180" height="150" rx="10"/>
+<text class="dw-name" x="90.0" y="75" text-anchor="middle">PostgreSQL</text>
+<text class="dw-text" x="90.0" y="108" text-anchor="middle">q_orders</text>
+<text class="dw-label" x="90.0" y="148" text-anchor="middle">all rows</text>
+<rect class="dw-bar" x="18" y="162" width="144" height="8" rx="4"/>
+<rect class="dw-fill" x="18.0" y="162" width="144.0" height="8" rx="4"/>
+<rect class="dw-box " x="220" y="40" width="200" height="150" rx="10"/>
+<text class="dw-name" x="320.0" y="75" text-anchor="middle">node A</text>
+<text class="dw-text" x="320.0" y="108" text-anchor="middle">q_orders</text>
+<text class="dw-label" x="320.0" y="148" text-anchor="middle">shards 0..340</text>
+<rect class="dw-bar" x="238" y="162" width="164" height="8" rx="4"/>
+<rect class="dw-fill" x="238.0" y="162" width="54.7" height="8" rx="4"/>
+<rect class="dw-box " x="436" y="40" width="200" height="150" rx="10"/>
+<text class="dw-name" x="536.0" y="75" text-anchor="middle">node B</text>
+<text class="dw-text" x="536.0" y="108" text-anchor="middle">q_orders</text>
+<text class="dw-label" x="536.0" y="148" text-anchor="middle">shards 341..681</text>
+<rect class="dw-bar" x="454" y="162" width="164" height="8" rx="4"/>
+<rect class="dw-fill" x="508.7" y="162" width="54.7" height="8" rx="4"/>
+<rect class="dw-box " x="652" y="40" width="200" height="150" rx="10"/>
+<text class="dw-name" x="752.0" y="75" text-anchor="middle">node C</text>
+<text class="dw-text" x="752.0" y="108" text-anchor="middle">q_orders</text>
+<text class="dw-label" x="752.0" y="148" text-anchor="middle">shards 682..1023</text>
+<rect class="dw-bar" x="670" y="162" width="164" height="8" rx="4"/>
+<rect class="dw-fill" x="779.3" y="162" width="54.7" height="8" rx="4"/>
+<path class="dw-arrow " d="M320,192 L320,225"/>
+<path class="dw-arrow " d="M536,192 L536,225"/>
+<path class="dw-arrow " d="M752,192 L752,225"/>
+<path class="dw-arrow " d="M320,225 L752,225"/>
+<path class="dw-arrow " d="M536,225 L536,250"/>
+<text class="dw-title" x="536" y="278" text-anchor="middle">one logical "orders" queue</text>
+</svg>

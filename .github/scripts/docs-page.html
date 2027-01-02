@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}</title>
+<meta name="description" content="{{description}}">
+<meta property="og:type" content="article">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{description}}">
+<meta property="og:url" content="{{url}}">
+<meta property="og:image" content="{{image}}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="{{url}}">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='28' fill='%230f1b2d'/%3E%3Cg transform='translate(64 64) scale(1.25) translate(-64 -64)'%3E%3Cpath d='M78.90 35.68A32 32 0 1 1 49.10 35.68' fill='none' stroke='%23fff' stroke-width='5' stroke-linecap='round'/%3E%3Ccircle cx='94.43' cy='54.11' r='10.5' fill='%23fff'/%3E%3Ccircle cx='82.81' cy='89.89' r='10.5' fill='%23fff'/%3E%3Ccircle cx='45.19' cy='89.89' r='10.5' fill='%23fff'/%3E%3Ccircle cx='33.57' cy='54.11' r='10.5' fill='%23fff'/%3E%3Ccircle cx='64.00' cy='32.00' r='10.5' fill='%23f0642a'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  color-scheme:light dark;
+  --bg:light-dark(#fff,#0c1421); --ink:light-dark(#101c30,#f5f8ff); --mute:light-dark(#4a5b71,#b1bfd4);
+  --line:light-dark(#dce3ed,#25364c); --soft:light-dark(#f5f8fc,#101b2c);
+  --band:#091321; --bandmute:#b4c3d9; --brand:#ff783e; --accent:light-dark(#b43d09,#ff9561);
+  --ok:light-dark(#12714c,#66daaa);
+  --code:light-dark(#f7f9fc,#0a1220); --tk-k:light-dark(#2f4a9e,#9cb6ff); --tk-s:light-dark(#237047,#8be3bc);
+  --tk-t:light-dark(#0e6f7a,#6cc4cf); --tk-f:light-dark(#7246b8,#c3a4f0); --tk-n:light-dark(#8a5a00,#e0b45e);
+  --tk-p:light-dark(#3d5470,#a9bdd6); --tk-c:light-dark(#5d6b7d,#94a5bc);
+}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:96px;scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.7 Onest,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+h1,h2,h3{letter-spacing:-.035em;line-height:1.15;margin:0;text-wrap:balance}
+p{margin:0;text-wrap:pretty}
+code,pre,.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+.icon{width:1.2em;height:1.2em;flex:none;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+button,a{touch-action:manipulation}
+button{color:inherit;font:inherit;background:none;border:0;cursor:pointer}
+:focus-visible{outline:3px solid #609afe;outline-offset:3px}
+nav{position:sticky;top:0;z-index:5;background:var(--band);color:#fff;padding-inline:max(5vw,16px);border-bottom:1px solid #ffffff17}
+nav .wrap,.links,.logo,.gh{display:flex;align-items:center}
+nav .wrap{height:72px;gap:clamp(16px,2.4vw,36px)}
+.logo,.links a,.gh{text-decoration:none}
+.logo{font-size:25px;font-weight:700;letter-spacing:-.04em;gap:10px;margin-right:auto}
+.logo svg{width:34px;height:34px;flex:none}
+.links,.gh{font-size:15px;font-weight:500;white-space:nowrap}
+.links{gap:clamp(16px,2.1vw,30px);color:#c3cee0}
+.links a:hover{color:white}
+.gh,.menu{border-radius:9px;justify-content:center;gap:9px;transition:background .18s,border-color .18s}
+.gh{background:#ffffff06;border:1px solid #ffffff38}
+.gh{padding:7px 15px}
+.gh svg{width:18px;height:18px}
+.gh:hover,.menu:hover{background:#ffffff14;border-color:#ffffff60}
+.menu{display:none}
+footer{padding:32px max(5vw,16px);font-size:15px;color:var(--mute);border-top:1px solid var(--line)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}
+footer a{text-decoration:none}footer a:hover{color:var(--ink)}
+footer .end{margin-left:auto}
+@media(max-width:760px){footer .end{margin-left:0}}
+@media(max-width:1020px){
+  nav .wrap{height:64px;gap:12px}
+  .gh{margin-left:auto}
+  .menu{display:flex;align-items:center;width:40px;height:40px;order:1}
+  .menu[aria-expanded=false] .x,.menu[aria-expanded=true] .menu-icon{display:none}
+  .links{display:none;position:absolute;inset:100% 0 auto;max-height:calc(100dvh - 64px);overflow:auto;background:var(--band);border-block:1px solid #263957;padding:10px 5vw 16px;box-shadow:0 20px 30px #03091840}
+  .links a{display:block;padding:11px 0}
+  .menu[aria-expanded=true]+.links{display:block}
+}
+@media(max-width:540px){
+  .logo{font-size:22px;gap:8px}
+  .logo svg{width:30px;height:30px}
+  .gh{font-size:14px;padding:6px 11px}
+  nav .wrap{gap:7px}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+:root{--warn:light-dark(#8a5a00,#f3cf7a);--bad:light-dark(#b43d09,#ffab8f);--active:color-mix(in srgb,var(--brand) 11%,var(--bg))}
+.wrap{max-width:1340px;margin-inline:auto}
+nav,footer{padding-inline:max(4vw,16px)}
+.links a[aria-current]{color:#ff9969}
+.search-open{display:flex;align-items:center;gap:10px;padding:7px 10px 7px 14px;color:#c9d6e8;font-size:14px;background:#152237;border:1px solid #34445a;border-radius:9px;width:clamp(200px,21vw,320px)}
+.search-open:hover{border-color:#90a9cc}
+kbd,.dismiss{font:500 12px "JetBrains Mono",monospace;border-radius:5px;border:1px solid #ffffff36;padding:3px 6px;margin-left:auto}
+dialog{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:16px;padding:0;width:min(600px,93vw);box-shadow:0 20px 70px #020b1a66;margin:12dvh auto auto}
+dialog::backdrop{background:#040d1ebe}
+body:has(dialog[open]){overflow:hidden}
+.lookup{display:flex;align-items:center;gap:14px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.lookup .icon{color:var(--accent)}
+.lookup input{background:none;color:inherit;flex:1;font:16px Onest,system-ui,sans-serif;outline:0;border:0;min-height:32px}
+.dismiss{color:var(--mute);border-color:var(--line);padding:6px 9px}
+.results{max-height:58dvh;overflow:auto;overscroll-behavior:contain;padding:8px}
+.results a,.results p{display:block;text-decoration:none;padding:10px 14px;border-radius:8px;font-size:16px}
+.results [hidden]{display:none}
+.results small{display:block;color:var(--mute);font-size:13px}
+.results a:hover,.results a:focus-visible{background:var(--active);color:var(--accent)}
+.results p{color:var(--mute)}
+.layout{display:grid;grid-template-columns:clamp(200px,16vw,232px) minmax(0,1fr) clamp(180px,15vw,216px);gap:clamp(28px,3.8vw,60px);padding-block:46px 80px;width:min(92%,1340px);align-items:start}
+.side,.toc{position:sticky;top:104px;max-height:calc(100dvh - 128px);overflow:auto;font-size:14px;line-height:1.45;scrollbar-width:thin}
+.side .k,.toc .k{display:flex;align-items:center;gap:8px;font-size:13px;letter-spacing:.045em;font-weight:600;text-transform:uppercase;margin-bottom:12px}
+.side .k{padding:0 12px;color:var(--mute)}
+.side .k:not(:first-of-type){border-top:1px solid var(--line);padding-top:22px}
+.toc .k:before{content:"";width:14px;height:12px;background:linear-gradient(currentColor,currentColor) left top/100% 1.5px no-repeat,linear-gradient(currentColor,currentColor) left center/100% 1.5px no-repeat,linear-gradient(currentColor,currentColor) left bottom/65% 1.5px no-repeat}
+.toc .k{color:var(--mute)}
+.side ul,.toc ul{list-style:none;padding:0;margin:0 0 22px}
+.side a,.toc a{display:block;text-decoration:none;color:var(--mute)}
+.side a{padding:8px 12px;border-radius:7px;margin-bottom:2px;font-size:15px}
+.side a:hover,.pager a:hover{background:var(--soft);color:var(--ink)}
+.side a[aria-current]{background:var(--active);color:var(--accent);font-weight:600}
+.toc ul{border-left:1px solid var(--line)}
+.toc a{padding:6px 0 6px 16px;margin-left:-1px;border-left:2px solid transparent}
+.toc a:hover{color:var(--ink)}
+.toc a.on{color:var(--accent);border-left-color:var(--brand)}
+.toc .edit{display:flex;align-items:center;gap:9px;padding:18px 0 0;border:0;border-top:1px solid var(--line)}
+.toc .edit svg{width:15px;height:15px}
+.side details{display:none}
+.crumb{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mute);line-height:1.4}
+.crumb a{display:flex;align-items:center;gap:8px;font-weight:500;color:var(--accent);text-decoration:none}
+.crumb .right{width:13px}
+article{overflow-wrap:anywhere;max-width:820px}
+article h1{font-size:clamp(36px,3.5vw,52px);font-weight:700;letter-spacing:-.045em;margin-top:16px}
+.lede{padding-bottom:26px;border-bottom:1px solid var(--line);font-size:clamp(18px,1.45vw,20px);color:var(--mute);line-height:1.6;margin-top:16px}
+article h2{line-height:1.25;font-size:clamp(25px,2.1vw,31px);margin-top:42px}
+article h2 a.anchor{opacity:0;margin-left:8px;color:var(--accent);text-decoration:none;font-weight:400}
+article h2:hover a.anchor,article h2 a.anchor:focus-visible{opacity:1}
+article h3{margin-top:32px;font-size:21px}
+article p{margin-top:14px}
+article :not(pre)>code{font-size:.86em;padding:1px 5px;border-radius:5px;background:var(--soft);box-shadow:inset 0 0 0 1px var(--line)}
+article h2 code,article h3 code{letter-spacing:normal}
+article ul{margin:14px 0 0;padding-left:22px}
+article li{margin-top:7px}
+article li::marker{color:var(--accent);font-weight:600}
+.st{display:inline-block;padding:1px 8px;border-radius:5px;font:600 13px "JetBrains Mono",monospace;white-space:nowrap}
+.st.sched{color:var(--mute);box-shadow:inset 0 0 0 1px var(--line)}
+.st.ready{background:var(--soft);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
+.st.flight{background:color-mix(in srgb,var(--warn) 16%,transparent);color:var(--warn)}
+.st.retry,.st.dead{background:color-mix(in srgb,var(--bad) 14%,transparent);color:var(--bad)}
+.st.done{background:color-mix(in srgb,var(--ok) 14%,transparent);color:var(--ok)}
+
+figure{margin:28px 0 0;border:1px solid var(--line);border-radius:14px;padding:18px;background:var(--bg)}
+figure{overflow-x:auto}figure svg{width:100%;min-width:600px;height:auto;display:block}
+figcaption{font-size:14px;color:var(--mute);margin-top:10px}
+.sb{fill:var(--soft);stroke:var(--line);stroke-width:1.5}
+.sb.flight{stroke:var(--warn)}.sb.done{stroke:var(--ok)}.sb.bad{stroke:var(--bad)}
+.sn{font:600 16px "JetBrains Mono",monospace;fill:var(--ink)}
+.sn.flight{fill:var(--warn)}.sn.done{fill:var(--ok)}.sn.bad{fill:var(--bad)}
+.ar{fill:none;stroke:var(--mute);stroke-width:1.6}
+.ar.bad{stroke:var(--bad)}.ar.ok{stroke:var(--ok)}.ar.dash{stroke-dasharray:5 5}
+.al{font:14px "JetBrains Mono",monospace;fill:var(--mute);paint-order:stroke;stroke:var(--bg);stroke-width:5px}
+.al.bad{fill:var(--bad)}.al.ok{fill:var(--ok)}
+.hd{fill:var(--mute)}.hd.bad{fill:var(--bad)}.hd.ok{fill:var(--ok)}
+
+/* Tables: a table on every width, scrolling within its wrap; only one marked .cards turns into cards on a phone */
+.table-wrap{overflow-x:auto;margin-top:20px;border:1px solid var(--line);border-radius:12px}
+table{width:100%;table-layout:auto;border-collapse:collapse;font-size:16px}
+th{text-align:left;font-weight:600;background:var(--soft);color:var(--mute);font-size:14px;padding:12px 14px;border-bottom:1px solid var(--line);vertical-align:bottom}
+td{padding:12px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+tr:last-child td{border-bottom:0}
+td:last-child:not(.code):not(.nw){min-width:12em}
+td.nw{white-space:nowrap}
+th.num,td.num{text-align:right}
+article td code{font-size:.8em;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+/* A cell of nothing but code: monospace text, without the plate code has in a sentence */
+article td.code code{background:none;box-shadow:none;padding:0;border-radius:0;font-size:.86em}
+td .no{color:var(--mute)}
+.yes{color:var(--ok);font-weight:600}
+
+.codebox{margin-top:20px;border-radius:12px;background:var(--code);border:1px solid var(--line);overflow:hidden}
+.codehead{display:flex;align-items:center;gap:8px;padding:8px 8px 8px 16px;background:var(--bg);border-bottom:1px solid var(--line);font:13px "JetBrains Mono",monospace;color:var(--mute)}
+.copy{margin-left:auto;background:none;border:1px solid var(--line);color:var(--mute);border-radius:7px;min-height:34px;padding:0 12px;font:500 13px Onest,sans-serif;cursor:pointer}
+.copy{display:inline-flex;align-items:center;gap:7px}.copy:hover{background:var(--soft);color:var(--ink)}
+pre{margin:0;padding:16px 20px;font-size:14px;line-height:1.7;overflow-x:auto}
+.tk-k{color:var(--tk-k);font-weight:600}.tk-a{color:var(--tk-n);font-weight:600}.tk-s{color:var(--tk-s)}.tk-c{color:var(--tk-c);font-style:italic}.tk-n{color:var(--tk-n)}.tk-t{color:var(--tk-t)}.tk-f{color:var(--tk-f)}.tk-p{color:var(--tk-p)}
+
+.callout{margin-top:24px;padding:14px 20px;border-left:3px solid var(--brand);background:var(--active);border-radius:0 10px 10px 0;color:var(--mute)}
+.callout b{color:var(--ink)}
+
+.pager{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:64px}
+.pager a{display:block;padding:16px 20px;border:1px solid var(--line);border-radius:12px;text-decoration:none}
+.pager a:hover{border-color:var(--brand)}
+.pager span{display:block;font-size:13px;color:var(--mute)}.pager b{font-weight:600}
+.pager a.next{text-align:right}
+
+article h4{font-size:17px;font-weight:600;margin:24px 0 0}
+article ol{margin:14px 0 0;padding-left:24px}
+article li>p:first-child{margin-top:0}
+article li>.codebox,article li>.diagram{margin-top:12px}
+article a{text-decoration-color:color-mix(in srgb,currentColor 40%,transparent);text-underline-offset:3px}
+article a:hover{text-decoration-color:var(--brand)}
+article hr{border:0;border-top:1px solid var(--line);margin:36px 0 0}article hr+h2{margin-top:32px}
+article img{max-width:100%;height:auto;border-radius:10px}
+article strong{font-weight:600}
+blockquote.callout{margin:24px 0 0}blockquote.callout p:first-child{margin-top:0}
+/* Inline code: a short token stays on one line; a long one breaks only where the build put a <wbr>, after _ / or . */
+article :not(pre)>code{white-space:nowrap}
+article :not(pre)>code.long{white-space:normal;overflow-wrap:break-word}
+.codehead .lang{margin-right:auto}
+.codehead .tab{background:none;border:0;font:500 14px Onest,sans-serif;color:var(--mute);padding:0 14px;min-height:34px;border-radius:7px;cursor:pointer}
+.codehead .tab[aria-selected=true]{background:var(--soft);color:var(--ink);box-shadow:inset 0 -2px 0 var(--brand)}
+.codehead[role=tablist]{padding-left:6px}
+pre{tab-size:4}pre[hidden]{display:none}
+
+.diagram{padding:16px 18px}
+.diagram-view{overflow:auto;overscroll-behavior-inline:contain}
+.diagram-toggle{display:flex;align-items:center;gap:6px;margin:12px auto 0;color:var(--mute);font:500 13px Onest,system-ui,sans-serif;min-height:32px;padding:4px 12px;border-radius:7px;border:1px solid var(--line)}
+.diagram-toggle[hidden]{display:none}
+.diagram-toggle:hover{background:var(--soft);color:var(--ink)}
+.diagram.fit svg{min-width:0!important}
+.diagram svg{width:100%;min-width:0;height:auto;display:block}
+.diagram-toggle .icon{width:1.2em;height:1.2em}
+.dg-l{fill:none;stroke:var(--mute);stroke-width:1.5;stroke-linecap:square}.dg-l.bad{stroke:var(--bad)}.dg-l.ok{stroke:var(--ok)}
+.dg-h{fill:var(--mute)}.dg-h.bad{fill:var(--bad)}.dg-h.ok{fill:var(--ok)}
+.dg-b{fill:var(--soft)}
+.diagram text{font:14px "JetBrains Mono",ui-monospace,monospace;fill:var(--ink);white-space:pre}
+.diagram text.dg-a{fill:var(--mute)}
+.dg-s{font-weight:600;fill:var(--ink)}.dg-s.sched{fill:var(--mute)}.dg-s.flight{fill:var(--warn)}.dg-s.retry,.dg-s.dead{fill:var(--bad)}.dg-s.done{fill:var(--ok)}
+.dg-p{fill:var(--bg);stroke:var(--line);stroke-width:1.2}.dg-p.ready{fill:var(--soft)}
+.dg-p.flight{fill:color-mix(in srgb,var(--warn) 14%,var(--bg));stroke:color-mix(in srgb,var(--warn) 50%,transparent)}
+.dg-p.retry,.dg-p.dead{fill:color-mix(in srgb,var(--bad) 12%,var(--bg));stroke:color-mix(in srgb,var(--bad) 50%,transparent)}
+.dg-p.done{fill:color-mix(in srgb,var(--ok) 12%,var(--bg));stroke:color-mix(in srgb,var(--ok) 50%,transparent)}
+/* diagrams drawn by hand, docs/diagrams/*.svg */
+.drawn svg{width:100%;height:auto;display:block;overflow:visible}
+.dw-box{fill:var(--soft);stroke:var(--line);stroke-width:1.5}.dw-box.idle{fill:var(--bg);stroke-dasharray:5 4}
+.dw-box.flight{fill:color-mix(in srgb,var(--warn) 10%,var(--bg));stroke:var(--warn)}
+.dw-box.dead{fill:color-mix(in srgb,var(--bad) 9%,var(--bg));stroke:var(--bad)}
+.dw-box.done{fill:color-mix(in srgb,var(--ok) 9%,var(--bg));stroke:var(--ok)}
+.drawn text{font:14px "JetBrains Mono",ui-monospace,monospace;fill:var(--ink)}
+.drawn .dw-name{font-size:16px;font-weight:600}.dw-name.sched{fill:var(--mute)}.dw-name.flight{fill:var(--warn)}.dw-name.dead{fill:var(--bad)}.dw-name.done{fill:var(--ok)}
+.drawn .dw-title{font-weight:600;fill:var(--mute)}
+.drawn .dw-label{fill:var(--mute);paint-order:stroke;stroke:var(--bg);stroke-width:5px}
+.drawn .dw-label.bad{fill:var(--bad)}.drawn .dw-label.ok{fill:var(--ok)}.drawn .dw-label.brand{fill:var(--brand)}
+.dw-arrow{fill:none;stroke:var(--mute);stroke-width:1.6}.dw-arrow.bad{stroke:var(--bad)}.dw-arrow.ok{stroke:var(--ok)}.dw-arrow.brand{stroke:var(--brand);stroke-width:2}.dw-arrow.dash{stroke-dasharray:5 5}
+.dw-head{fill:var(--mute)}.dw-head.bad{fill:var(--bad)}.dw-head.ok{fill:var(--ok)}.dw-head.brand{fill:var(--brand)}
+.dw-bar{fill:var(--line)}.dw-fill{fill:var(--brand)}
+.drawn .dw-ok,.dg-ok{fill:var(--ok)}.drawn .dw-bad,.dg-bad{fill:var(--bad)}
+.dw-cross circle{fill:var(--bg);stroke:var(--bad);stroke-width:1.5}.dw-cross path{stroke:var(--bad);stroke-width:1.8;stroke-linecap:round}
+::selection{background:color-mix(in srgb,var(--brand) 30%,transparent)}
+@media(max-width:1180px){
+  .layout{grid-template-columns:210px minmax(0,1fr);max-width:1080px}
+  .toc{display:none}
+  .side details:nth-child(2){display:block;margin-bottom:22px}
+}
+.side summary{display:flex;align-items:center;justify-content:space-between;font-size:14px;font-weight:500;color:var(--ink);border:1px solid var(--line);border-radius:8px;background:var(--soft);padding:10px 12px;cursor:pointer}
+.side summary::-webkit-details-marker{display:none}
+.side summary:after{content:"";width:6px;height:6px;border-right:1.5px solid;border-bottom:1.5px solid;transform:rotate(45deg);margin:0 3px 4px 8px}
+.side details[open] summary:after{transform:rotate(-135deg);margin-block:4px 0}
+.side details ul{margin:8px 0 0}
+@media(max-width:1020px){
+  .gh{margin-left:0}
+  .search-open{margin-left:auto}
+}
+@media(max-width:800px){
+  html{scroll-padding-top:145px}
+  .layout{display:block;padding:0 0 48px;width:min(90%,720px)}
+  .side{z-index:3;top:64px;background:var(--bg);padding:12px 0;border-bottom:1px solid var(--line);max-height:calc(100dvh - 80px);display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .side>ul,.side>.k{display:none}
+  .side details,.side details:nth-child(2){display:block;margin:0}
+  .side details[open]{grid-column:span 2}
+  .side:has(details[open]) details:not([open]){display:none}
+  article{padding-top:26px}
+  .pager{gap:10px}
+  .pager a{padding:14px}
+}
+@media(max-width:600px){
+  .search-open span,.search-open kbd,.gh span{display:none}
+  .search-open,.gh{width:38px;height:38px;justify-content:center;padding:0}
+  .search-open .icon{width:19px;height:19px}
+  .layout{width:calc(100% - 2 * max(5vw,16px))}
+  body{font-size:16px}
+  article h1{font-size:34px}
+  article h2{margin-top:32px}
+  article h3{font-size:19px}
+  .pager{grid-template-columns:1fr}
+  .pager>span{display:none}
+  .side summary{padding-inline:9px;font-size:13px}
+  .codebox pre{padding:14px;font-size:13px}
+  .table-wrap:has(table.cards){border:0}
+  table.cards thead{display:none}
+  table.cards,table.cards tbody,table.cards tr,table.cards td{display:block}
+  table.cards tr{padding:14px 16px;margin-bottom:12px;border:1px solid var(--line);border-radius:10px}
+  table.cards td{border:0;padding:4px 0;min-width:0;white-space:normal;text-align:left}
+  table.cards td:empty{display:none}
+  table.cards td::before{content:attr(data-label);display:block;font:500 12px Onest,sans-serif;color:var(--mute);margin-bottom:3px}
+  table.cards td code,article :not(pre)>code{white-space:normal;overflow-wrap:anywhere}
+  article .diagram{padding:12px}
+}
+</style>
+</head>
+<body>
+
+<!-- Generated from docs/*.md by .github/scripts/docs-to-site.ts: edit the .md file or this template, not the page -->
+
+<nav aria-label="Main"><div class="wrap">
+  <a class="logo" href="../index.html#top"><svg viewBox="0 0 128 128" aria-hidden="true"><circle cx="64" cy="64" r="57" fill="none" stroke="currentColor" stroke-width="9"/><path d="M78.90 35.68A32 32 0 1 1 49.10 35.68" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><circle cx="94.43" cy="54.11" r="10.5" fill="currentColor"/><circle cx="82.81" cy="89.89" r="10.5" fill="currentColor"/><circle cx="45.19" cy="89.89" r="10.5" fill="currentColor"/><circle cx="33.57" cy="54.11" r="10.5" fill="currentColor"/><circle cx="64.00" cy="32.00" r="10.5" fill="#f0642a"/></svg>kolbasa</a>
+  <button type="button" class="search-open" aria-label="Search docs" aria-haspopup="dialog"><svg class="icon search" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Zm-2 5.5 5 5"/></svg> <span>Search docs</span><kbd>⌘ K</kbd></button>
+  <button class="menu" type="button" aria-expanded="false" aria-controls="links" aria-label="Navigation menu"><svg class="icon menu-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg> <svg class="icon x" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
+  <div class="links" id="links">
+    <a href="../index.html">Overview</a><a href="{{first}}.html" aria-current="true">Docs</a>
+    <a href="../butcher.html">Butcher CLI</a><a href="../changelog.html">Changelog</a>
+  </div>
+  <a class="gh" href="https://github.com/vgv/kolbasa"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.130-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.780-.2-3.640-.89-3.640-3.950 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg><span>GitHub</span></a>
+</div></nav>
+
+<dialog id="search-docs" aria-label="Search documentation">
+  <div class="lookup"><svg class="icon search" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0Zm-2 5.5 5 5"/></svg> <input type="search" aria-label="Search pages and headings" placeholder="Search pages and headings…" autofocus><button class="dismiss" type="button" aria-label="Close search">Esc</button></div>
+  <div class="results">{{search}}<p hidden>No matching pages or headings.</p></div>
+</dialog>
+
+<main class="layout wrap">
+  <aside class="side" aria-label="Documentation">
+    <details name="browse"><summary>All docs</summary><ul>{{side_mobile}}</ul></details>
+    {{toc_mobile}}
+    {{side}}
+  </aside>
+
+  <article id="doc">
+    <div class="crumb"><a href="{{first}}.html"><svg class="icon book" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q8 3 2 5v15q6-2 10 1 4-3 10-1V5q-6-2-10 1v15"/></svg> Docs</a> <svg class="icon right" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg> {{group}}</div>
+    <h1>{{h1}}</h1>
+    {{lede}}
+{{body}}
+    {{pager}}
+  </article>
+
+  <aside class="toc" aria-label="On this page">
+    {{toc}}
+    <a class="edit" href="{{edit}}"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M11.013 1.427a1.75 1.75 0 0 1 2.474 0l1.086 1.086a1.75 1.75 0 0 1 0 2.474l-8.61 8.61c-.21.21-.47.364-.756.445l-3.251.93a.75.75 0 0 1-.927-.928l.929-3.25c.081-.286.235-.547.445-.758l8.61-8.61Zm1.414 1.06a.25.25 0 0 0-.354 0L10.811 3.75l1.439 1.44 1.263-1.263a.25.25 0 0 0 0-.354l-1.086-1.086ZM11.189 6.25 9.75 4.81l-6.286 6.287a.25.25 0 0 0-.064.108l-.558 1.953 1.953-.558a.249.249 0 0 0 .108-.064l6.286-6.286Z"/></svg>Edit on GitHub</a>
+  </aside>
+</main>
+
+<footer><div class="wrap">
+  <a href="../index.html">kolbasa</a>
+  <a href="{{first}}.html">Docs</a>
+  <a href="../butcher.html">Butcher</a>
+  <a href="../changelog.html">Changelog</a>
+  <a href="https://github.com/vgv/kolbasa">GitHub</a>
+  <a href="https://central.sonatype.com/artifact/io.github.vgv/kolbasa">Maven Central</a>
+  <span class="end">Apache License 2.0</span>
+</div></footer>
+
+<script>
+{
+const menu = document.querySelector('.menu');
+const closeMenu = () => menu.setAttribute('aria-expanded', 'false');
+menu.addEventListener('click', () => menu.setAttribute('aria-expanded', String(menu.getAttribute('aria-expanded') !== 'true')));
+document.addEventListener('click', e => { if (!menu.contains(e.target)) closeMenu(); });
+document.addEventListener('focusin', e => { if (!e.target.closest('nav')) closeMenu(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && menu.getAttribute('aria-expanded') === 'true') {
+    closeMenu();
+    menu.focus();
+  }
+});
+
+
+const dialog = document.getElementById('search-docs');
+const query = dialog.querySelector('input');
+const results = dialog.querySelector('.results');
+const entries = [...results.querySelectorAll('a')];
+const filter = () => {
+  const term = query.value.toLowerCase().trim();
+  const words = term.split(/\s+/);
+  for (const a of entries) {
+    const title = a.textContent.toLowerCase();
+    a.hidden = term ? !words.every(w => title.includes(w)) : !!a.hash;
+  }
+  results.querySelector('p').hidden = entries.some(a => !a.hidden);
+  results.scrollTop = 0;
+};
+const openSearch = () => {
+  closeMenu();
+  query.value = '';
+  filter();
+  dialog.showModal();
+  query.focus();
+};
+document.querySelector('.search-open').addEventListener('click', openSearch);
+document.querySelector('.dismiss').addEventListener('click', () => dialog.close());
+query.addEventListener('input', filter);
+dialog.addEventListener('click', e => {
+  if (e.target === dialog || e.target.closest('a')) dialog.close();
+});
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+    e.preventDefault();
+    if (!dialog.open) openSearch();
+    else query.select();
+  }
+  if (!dialog.open || e.isComposing) return;
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    dialog.close();
+  }
+  if (e.key === 'Enter' && e.target === query) {
+    results.querySelector('a:not([hidden])')?.click();
+  }
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    const matches = entries.filter(a => !a.hidden);
+    const i = matches.indexOf(document.activeElement);
+    const next = e.key === 'ArrowDown' ? i + 1 : i - 1;
+    (matches[next] || query).focus();
+  }
+});
+document.addEventListener('click', e => {
+  if (!e.target.closest('.side summary')) {
+    document.querySelectorAll('.side details[open]').forEach(item => item.open = false);
+  }
+});
+
+if (!/Mac|iPhone|iPad/.test(navigator.platform)) document.querySelector('kbd').textContent = 'Ctrl K';
+document.querySelectorAll('.copy').forEach(button => {
+  button.innerHTML = `<svg class="icon duplicate" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></svg><span>Copy</span>`;
+});
+// Preserve the scrollable diagram without JavaScript. Offer an overview when it exceeds the column.
+for (const figure of document.querySelectorAll('figure.diagram')) {
+  const svg = figure.querySelector('svg');
+  const view = document.createElement('div');
+  view.className = 'diagram-view';
+  view.append(svg);
+  const toggle = document.createElement('button');
+  toggle.type = 'button';
+  toggle.className = 'diagram-toggle';
+  toggle.innerHTML = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg><span>Fit to width</span>';
+  figure.append(view, toggle);
+  toggle.addEventListener('click', () => {
+    const fit = figure.classList.toggle('fit');
+    toggle.querySelector('span').textContent = fit ? 'Enlarge diagram' : 'Fit to width';
+  });
+  const minWidth = parseFloat(svg.style.minWidth);
+  new ResizeObserver(([entry]) => { toggle.hidden = entry.contentRect.width >= minWidth; }).observe(view);
+}
+/* this page's contents: the section in view is marked */
+const hs = [...document.querySelectorAll('#doc h2[id]')];
+const links = [...document.querySelectorAll('#toc a')];
+const mark = () => {
+  let i = 0;
+  hs.forEach((h, k) => { if (h.getBoundingClientRect().top < 140) i = k; });
+  if (links[i].classList.contains('on')) return;
+  links.forEach((a, k) => a.classList.toggle('on', k === i));
+  const toc = document.querySelector('.toc');
+  const current = links[i];
+  if (current.offsetTop < toc.scrollTop || current.offsetTop + current.offsetHeight > toc.scrollTop + toc.clientHeight) {
+    toc.scrollTop = current.offsetTop - toc.clientHeight / 2;
+  }
+};
+if (links.length) { addEventListener('scroll', mark, {passive: true}); mark(); }
+
+/* Kotlin or Java: one choice for every box with both, shared with the landing page */
+const tabbed = [...document.querySelectorAll('[data-tabs]')];
+const show = lang => tabbed.forEach(box => {
+  if (!['Kotlin', 'Java'].includes(lang)) return;
+  box.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-selected', String(t.dataset.lang === lang)));
+  box.querySelectorAll('pre').forEach(p => { p.hidden = p.dataset.lang !== lang; });
+});
+try { const saved = localStorage.getItem('kolbasa-lang'); if (saved) show(saved); } catch (e) {}
+
+document.addEventListener('keydown', e => {
+  const tab = e.target.closest('.codehead .tab');
+  if (tab && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    e.preventDefault();
+    const other = [...tab.parentElement.querySelectorAll('.tab')].find(t => t !== tab);
+    other.focus();
+    other.click();
+  }
+});
+document.addEventListener('click', async e => {
+  const tab = e.target.closest('.codehead .tab');
+  if (tab) {
+    show(tab.dataset.lang);
+    try { localStorage.setItem('kolbasa-lang', tab.dataset.lang); } catch (err) {}
+    return;
+  }
+  const b = e.target.closest('[data-copy]'); if (!b) return;
+  const pre = [...b.closest('.codebox').querySelectorAll('pre')].find(p => !p.hidden);
+  const label = b.querySelector('span');
+  try { await navigator.clipboard.writeText(pre.textContent); label.textContent = 'Copied'; }
+  catch (err) { window.getSelection().selectAllChildren(pre); label.textContent = 'Selected'; }
+  setTimeout(() => { label.textContent = 'Copy'; }, 1500);
+});
+}
+</script>
+</body>
+</html>

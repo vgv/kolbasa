@@ -1,0 +1,24 @@
+{
+  "name": "kolbasa-site-scripts",
+  "private": true,
+  "description": "Builds the kolbasa site: the changelog page, the docs pages and the hand-drawn diagrams. See site/README.md.",
+  "type": "module",
+  "packageManager": "bun@1.4.5",
+  "scripts": {
+    "changelog": "bun changelog-to-site.ts",
+    "docs": "bun docs-to-site.ts",
+    "diagrams": "bun draw-diagrams.ts",
+    "build": "bun changelog-to-site.ts && bun docs-to-site.ts",
+    "serve": "bun serve.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "markdown-it": "^15.0.3",
+    "shiki": "^4.6.1",
+    "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.4.5",
+    "typescript": "^7.0.2"
+  }
+}

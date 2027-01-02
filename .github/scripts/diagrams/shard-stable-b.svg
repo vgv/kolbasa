@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 405" role="img" aria-label="Stable after the migration: shard 42 is owned by node B. The client produces to node B and consumes from node B; node A is in the cluster but no longer handles shard 42.">
+<text class="dw-title" x="0" y="18" text-anchor="start">STABLE (after migration) — shard #42 now owned by node B</text>
+<rect class="dw-box " x="510" y="40" width="180" height="90" rx="10"/>
+<text class="dw-name" x="600" y="70" text-anchor="middle">client</text>
+<text class="dw-text" x="600" y="94" text-anchor="middle">producer</text>
+<text class="dw-text" x="600" y="116" text-anchor="middle">consumer</text>
+<path class="dw-arrow " d="M570,130 L570,200"/>
+<polygon class="dw-head " points="570,208 565,198 575,198"/>
+<text class="dw-label" x="560" y="175" text-anchor="end">produce</text>
+<path class="dw-arrow " d="M630,210 L630,140"/>
+<polygon class="dw-head " points="630,132 635,142 625,142"/>
+<text class="dw-label" x="640" y="175" text-anchor="start">consume</text>
+<rect class="dw-box idle" x="120" y="210" width="200" height="120" rx="10"/>
+<text class="dw-name" x="220" y="242" text-anchor="middle">node A</text>
+<text class="dw-label" x="220" y="270" text-anchor="middle">not serving #42</text>
+<rect class="dw-box " x="500" y="210" width="200" height="120" rx="10"/>
+<text class="dw-name" x="600" y="242" text-anchor="middle">node B</text>
+<text class="dw-text" x="600" y="270" text-anchor="middle">produce <tspan class="dw-ok">✓</tspan></text>
+<text class="dw-text" x="600" y="292" text-anchor="middle">consume <tspan class="dw-ok">✓</tspan></text>
+<text class="dw-label" x="0" y="372" text-anchor="start">Produce writes to node B (client → B); consume reads from node B (B → client).</text>
+<text class="dw-label" x="0" y="394" text-anchor="start">Node A is part of the cluster but no longer handles shard #42.</text>
+</svg>

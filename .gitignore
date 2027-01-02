@@ -16,3 +16,9 @@ local/
 
 # OSX
 .DS_Store
+
+# The documentation pages of the site, built from docs/*.md by .github/scripts/docs-to-site.ts
+site/docs/
+
+# The packages of the site build scripts, see site/README.md
+.github/scripts/node_modules/

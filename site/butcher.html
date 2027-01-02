@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>butcher: kolbasa cluster CLI</title>
+<meta name="description" content="butcher, the operator CLI for kolbasa clusters: check cluster health, set up nodes and shards, and rebalance shards between PostgreSQL nodes.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="butcher: grow, shrink and rebalance a kolbasa cluster while it runs">
+<meta property="og:description" content="The operator CLI for kolbasa clusters. Checks cluster health and moves shards between PostgreSQL nodes while producers and consumers keep working.">
+<meta property="og:url" content="butcher.html">
+<meta property="og:image" content="og-butcher.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="butcher.html">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='28' fill='%230f1b2d'/%3E%3Cg transform='translate(64 64) scale(1.25) translate(-64 -64)'%3E%3Cpath d='M78.90 35.68A32 32 0 1 1 49.10 35.68' fill='none' stroke='%23fff' stroke-width='5' stroke-linecap='round'/%3E%3Ccircle cx='94.43' cy='54.11' r='10.5' fill='%23fff'/%3E%3Ccircle cx='82.81' cy='89.89' r='10.5' fill='%23fff'/%3E%3Ccircle cx='45.19' cy='89.89' r='10.5' fill='%23fff'/%3E%3Ccircle cx='33.57' cy='54.11' r='10.5' fill='%23fff'/%3E%3Ccircle cx='64.00' cy='32.00' r='10.5' fill='%23f0642a'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  color-scheme:light dark;
+  --bg:light-dark(#fff,#0c1421); --ink:light-dark(#101c30,#f5f8ff); --mute:light-dark(#4a5b71,#b1bfd4);
+  --line:light-dark(#dce3ed,#25364c); --soft:light-dark(#f5f8fc,#101b2c);
+  --band:#091321; --bandmute:#b4c3d9; --brand:#ff783e; --accent:light-dark(#b43d09,#ff9561);
+  --ok:light-dark(#12714c,#66daaa);
+  --code:light-dark(#f7f9fc,#0a1220); --tk-k:light-dark(#2f4a9e,#9cb6ff); --tk-s:light-dark(#237047,#8be3bc);
+  --tk-t:light-dark(#0e6f7a,#6cc4cf); --tk-f:light-dark(#7246b8,#c3a4f0); --tk-n:light-dark(#8a5a00,#e0b45e);
+  --tk-p:light-dark(#3d5470,#a9bdd6); --tk-c:light-dark(#5d6b7d,#94a5bc);
+}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px;scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Onest,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+a{color:inherit}
+h1,h2,h3{letter-spacing:-.035em;line-height:1.15;margin:0;text-wrap:balance}
+h1{font-size:clamp(42px,5.25vw,74px);font-weight:700;line-height:1.055;letter-spacing:-.055em}
+h2{font-size:clamp(30px,3.3vw,44px);font-weight:600}
+h3{font-size:20px;font-weight:600;letter-spacing:-.02em}
+p{margin:0;text-wrap:pretty}
+code,pre,.mono{font-family:"JetBrains Mono",ui-monospace,monospace}
+p code{font-size:.9em;overflow-wrap:anywhere}
+.wrap{max-width:1200px;margin:0 auto}
+.band{padding:clamp(56px,6.6vw,96px) max(5vw,16px)}
+section.band{border-top:1px solid var(--line)}
+.icon{width:1.2em;height:1.2em;flex:none;stroke:currentColor;fill:none;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+button,a{touch-action:manipulation}
+button{color:inherit;font:inherit;background:none;border:0;cursor:pointer}
+:focus-visible{outline:3px solid #609afe;outline-offset:3px}
+nav{position:sticky;top:0;z-index:5;background:var(--band);color:#fff;padding-inline:max(5vw,16px);border-bottom:1px solid #ffffff17}
+nav .wrap,.links,.logo,.gh,.btn,.cta,.facts,.facts span,.live,.termbar,.query{display:flex;align-items:center}
+nav .wrap{height:72px;gap:clamp(16px,2.4vw,36px)}
+.logo,.links a,.gh,.btn{text-decoration:none}
+.logo{font-size:25px;font-weight:700;letter-spacing:-.04em;gap:10px;margin-right:auto}
+.logo svg{width:34px;height:34px;flex:none}
+.links,.gh{font-size:15px;font-weight:500;white-space:nowrap}
+.links{gap:clamp(16px,2.1vw,30px);color:#c3cee0}
+.links a:hover{color:white}
+.gh,.btn,.live,.menu{border-radius:9px;justify-content:center;gap:9px;transition:background .18s,border-color .18s}
+.gh,.ghost,.live{background:#ffffff06;border:1px solid #ffffff38}
+.gh{padding:7px 15px}
+.gh svg{width:18px;height:18px}
+.gh:hover,.ghost:hover,.live:hover,.menu:hover{background:#ffffff14;border-color:#ffffff60}
+.menu{display:none}
+footer{padding:32px max(5vw,16px);font-size:15px;color:var(--mute);border-top:1px solid var(--line)}
+footer .wrap{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center}
+footer a{text-decoration:none}footer a:hover{color:var(--ink)}
+footer .end{margin-left:auto}
+@media(max-width:760px){footer .end{margin-left:0}}
+@media(max-width:1020px){
+  nav .wrap{height:64px;gap:12px}
+  .gh{margin-left:auto}
+  .menu{display:flex;align-items:center;width:40px;height:40px;order:1}
+  .menu[aria-expanded=false] .x,.menu[aria-expanded=true] .menu-icon{display:none}
+  .links{display:none;position:absolute;inset:100% 0 auto;max-height:calc(100dvh - 64px);overflow:auto;background:var(--band);border-block:1px solid #263957;padding:10px 5vw 16px;box-shadow:0 20px 30px #03091840}
+  .links a{display:block;padding:11px 0}
+  .menu[aria-expanded=true]+.links{display:block}
+}
+@media(max-width:540px){
+  .logo{font-size:22px;gap:8px}
+  .logo svg{width:30px;height:30px}
+  .gh{font-size:14px;padding:6px 11px}
+  nav .wrap{gap:7px}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+.hero{background:radial-gradient(ellipse 42% 38% at 73% 27%,#18366488,transparent),var(--band);color:white;overflow:hidden;padding-block:0 clamp(44px,5vw,72px)}
+.top{display:grid;grid-template-columns:1fr 1fr;align-items:center;position:relative;padding-block:clamp(50px,5.5vw,80px) clamp(48px,5vw,72px)}
+.intro{position:relative;z-index:1}
+h1 span{color:#ff8047}
+.lead{font-size:clamp(17px,1.48vw,20px);line-height:1.55;letter-spacing:-.01em;color:var(--bandmute);max-width:26em;margin-top:22px}
+.cta{gap:14px;flex-wrap:wrap}
+.intro .cta{margin-top:30px}
+.btn{min-height:50px;padding:0 22px;font-weight:600;font-size:16px}
+.btn.primary{background:#ff7c42;color:#1b100b;box-shadow:inset 0 1px #ffae83,0 3px 16px #fc60241a}
+.btn.primary:hover{background:#ff925e}
+.btn.primary .icon{margin-left:4px;stroke-width:2}
+.facts{flex-wrap:wrap;gap:8px 22px;color:#a6b7ce;font-size:14px;margin-top:26px}
+.facts span{gap:7px}
+.facts .icon{color:#93a9c5}
+.machine{position:absolute;left:49%;width:54%;height:auto;overflow:visible;pointer-events:none}
+.term{background:#0d192b;border:1px solid #2c405b;border-radius:16px;box-shadow:0 24px 60px -26px #0008;overflow:hidden}
+.termbar{gap:16px;padding:13px 22px;background:#132238;border-bottom:1px solid #293b53;font-size:14px}
+.query{gap:14px;color:#d4e4fa}
+.query .icon{color:#94b1d6;width:20px;height:20px}
+.query b{color:#ff996a;font-weight:500}
+.demo-label{display:flex;gap:9px;align-items:center;margin-left:auto;font-size:13px;color:#c5d3e6}
+.demo-label:before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
+.demo-label:before{background:#57dead;box-shadow:0 0 0 4px #57dead14}
+.demo-label.paused:before{background:#a6b7ce;box-shadow:none}
+.live{width:34px;height:34px;padding:0;color:#dce7f9;border-color:#ffffff26}
+.live+.live{margin-left:-9px}
+.live[aria-pressed=true] .play,.live[aria-pressed=false] .pause{display:none}
+h1{font-size:clamp(41px,5vw,71px)}
+.eyebrow{display:flex;align-items:center;gap:10px;font:600 16px "JetBrains Mono",monospace;color:#ff9969;margin-bottom:20px}
+.eyebrow .icon{border:1.5px solid;border-radius:5px;width:25px;height:21px;padding:2px}
+.termbody{display:grid;grid-template-columns:1.45fr 1fr}
+.query code{font-size:14px}
+.query em{font-style:normal;color:#aabed9}
+.map{padding:24px 28px;display:grid;align-content:space-evenly;gap:20px}
+.node{display:grid;grid-template-columns:100px 1fr;gap:14px;align-items:center}
+.nid{font:600 14px "JetBrains Mono",monospace;color:#edf4ff}
+.nid span{display:block;font:14px Onest,system-ui,sans-serif;color:#a6bad6;margin-top:3px}
+.node.new .nid{color:#ff995f}
+.cells{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:4px}
+.c{aspect-ratio:1;border-radius:4px;background:#1a2c46}
+.own{background:#659de7;box-shadow:inset 0 1px #98c7ff}
+.mig{box-shadow:inset 0 0 0 2px var(--brand);background:#ff803323}
+.in{box-shadow:inset 0 0 0 2px #76adf6}
+.got{background:var(--brand);box-shadow:inset 0 1px #ffbd92}
+.log{border-left:1px solid #293b53;padding:22px 24px;display:flex;flex-direction:column}
+.log-head{display:flex;align-items:center;justify-content:space-between;font-size:16px;font-weight:600;gap:8px}
+.log-head .mono{font-size:13px;font-weight:400;color:#9eb4d2}
+.log ol{list-style:none;padding:0;margin:16px 0;min-height:188px;font-size:14px;line-height:1.45;color:#9cb1ce}
+.log li{position:relative;padding-left:22px}
+.log li:before{content:"";position:absolute;top:6px;left:1px;width:8px;height:8px;border-radius:50%;background:#59779e}
+.log li+li{margin-top:12px}
+.log li:first-child{color:#d8e6fa}
+.log li:first-child:before{background:#ff874d;box-shadow:0 0 0 4px #ff874d16}
+.log li.ok:first-child:before{background:#60ddaa;box-shadow:0 0 0 4px #60ddaa16}
+.log code{display:block;font:600 13px/1.5 "JetBrains Mono",monospace}
+.log li:first-child code{color:#ff9969}.log li.ok:first-child code{color:#7fe0b0}
+.phase{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:auto}
+.phase span{position:relative;text-align:center;font:500 13px Onest,system-ui,sans-serif;padding:7px 2px;border-radius:6px;color:#b1c2dc;background:#1b2b42}
+.phase i{position:absolute;inset:0;display:grid;place-items:center;font-style:normal;background:var(--brand);color:#140900;border-radius:inherit;clip-path:inset(0 100% 0 0)}
+.legend{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;padding:15px 26px;color:#bfd0e8;border-top:1px solid #293b53;font-size:14px}
+.legend span{display:flex;align-items:center;gap:8px}
+.legend span:last-child{margin-left:auto;color:#a1b6d2}
+.legend i{width:12px;height:12px;border-radius:3px}
+.note{color:var(--bandmute);font-size:15px;margin-top:20px;text-align:center}
+.alt{background:var(--soft)}
+.kick{display:block;font:600 13px "JetBrains Mono",monospace;letter-spacing:.07em;text-transform:uppercase;color:var(--accent);margin-bottom:12px}
+.sub{color:var(--mute);font-size:18px;max-width:64ch;margin-top:14px}
+.life{list-style:none;margin:40px 0 0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:28px}
+.life li{padding:22px 24px;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+.life h3{display:flex;align-items:center;gap:12px;margin-bottom:14px}
+.num{display:inline-grid;place-items:center;flex:none;width:30px;height:30px;border-radius:50%;background:var(--brand);color:#0a0a0a;font-weight:700;font-size:15px}
+.life p{color:var(--mute);font-size:16px}.life p+p{margin-top:10px}
+.life .warn{color:var(--ink)}
+.flowing{font-size:16px;margin-top:24px;padding:14px 20px;border-left:4px solid var(--brand);background:var(--bg);border-radius:0 10px 10px 0;color:var(--mute)}
+.flowing b{color:var(--ink)}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(28px,4vw,56px);align-items:start}
+.codebox{border-radius:12px;background:var(--code);border:1px solid var(--line);overflow:hidden}
+.codehead{display:flex;align-items:center;gap:8px;padding:8px 8px 8px 16px;background:var(--bg);border-bottom:1px solid var(--line);font:13px "JetBrains Mono",monospace;color:var(--mute)}
+.copy{margin-left:auto;background:none;border:1px solid var(--line);color:var(--mute);border-radius:7px;min-height:36px;padding:0 12px;font:500 13px Onest,sans-serif;cursor:pointer}
+pre{margin:0;padding:16px 20px;font-size:14px;line-height:1.7;overflow-x:auto}
+.tk-c{color:var(--mute);font-style:italic}.tk-k{font-weight:600}
+.sh .ln{display:inline}.sh .ln.cmd::before{content:'$ ';user-select:none;-webkit-user-select:none}
+.sh .ln.more::before{content:'  ';user-select:none;-webkit-user-select:none}
+.sh .ln.cmd::before{color:var(--mute)}
+.sh .fl{color:var(--tk-k)}.sh .va{color:var(--tk-t)}.sh .pg{font-weight:600}.sh .sc{color:light-dark(#c2410c,#ffab8f);font-weight:600}
+.cf .id{font-weight:600}.cf .ky{color:light-dark(#1d4ed8,#8ab4ff)}.cf .va{color:light-dark(#9a5b00,#f3cf7a)}
+.group{margin-top:44px}
+.group h3{color:var(--accent);font-size:22px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.group>p{color:var(--mute);margin-top:10px;max-width:70ch}
+table.cmd{width:100%;border-collapse:collapse;margin-top:6px;font-size:16px}
+table.cmd th{text-align:left;font-weight:500;color:var(--mute);font-size:14px;padding:10px 12px 8px 0;border-bottom:1px solid var(--line)}
+table.cmd td{padding:14px 16px 14px 0;border-bottom:1px solid var(--line);vertical-align:top}
+table.cmd td:first-child{width:24%;font:600 15px "JetBrains Mono",monospace;white-space:nowrap}
+table.cmd td:nth-child(2){color:var(--mute)}
+table.cmd td:last-child{width:36%}
+table.cmd code{display:inline-block;margin:0 6px 4px 0;padding:1px 7px;border-radius:5px;background:var(--code);box-shadow:inset 0 0 0 1px var(--line);font-size:13px;overflow-wrap:anywhere;max-width:100%}
+.none{color:var(--mute);font-size:14px}
+.points{display:grid;gap:22px;margin-top:26px}.points h3{margin-bottom:4px}.points p{color:var(--mute)}
+.list{margin:20px 0 0;padding-left:20px;color:var(--mute)}.list li{margin-top:8px}.list b{color:var(--ink)}
+.exit{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 16px;margin-top:18px;font-size:16px}
+.exit b{font:600 15px "JetBrains Mono",monospace;display:inline-grid;place-items:center;width:30px;height:28px;border-radius:6px;background:var(--code);box-shadow:inset 0 0 0 1px var(--line)}
+.exit span{color:var(--mute);align-self:center}
+.close{background:radial-gradient(ellipse at 75% 150%,#203d66,transparent 65%),var(--band);color:#fff}
+.close .wrap{display:flex;align-items:center;justify-content:space-between;gap:24px;flex-wrap:wrap}
+.close p{color:var(--bandmute);margin-top:10px}
+li code{font-size:.9em;overflow-wrap:anywhere}
+.codebox{box-shadow:0 6px 16px -10px #0e25412b}
+.copy{display:inline-flex;align-items:center;gap:7px}
+.copy:hover{color:var(--ink);background:var(--soft)}
+pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.exit b:first-of-type{color:var(--ok)}
+.group a{text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--line)}
+.group a:hover{text-decoration:underline;text-underline-offset:4px;text-decoration-color:var(--brand)}
+@media(max-width:1100px){
+  .termbody{grid-template-columns:1.25fr 1fr}
+  .map{padding:18px}.node{grid-template-columns:86px 1fr}
+  .cells{gap:3px}.c{border-radius:3px}
+  .log{padding:16px}
+  .life{gap:16px}.life li{padding:18px}.life h3{font-size:18px;gap:8px}
+  .query code{font-size:13px}
+}
+@media(max-width:960px){
+  .grid2,.life,.termbody{grid-template-columns:1fr}
+  .life li{padding:22px}
+  .log{border-left:0;border-top:1px solid #293b53}
+  .log ol{min-height:65px;margin:12px 0}
+  .log li+li{display:none}
+  .facts{gap:12px;font-size:13px}
+  .btn{font-size:15px;padding-inline:16px}
+  .termbar{padding:12px 16px;gap:12px}
+  .query em{display:none}
+  .legend{padding:14px 16px;font-size:13px;gap:8px 14px}
+  table.cmd td:first-child{font-size:14px}
+}
+@media(max-width:760px){
+  .top{display:flex;flex-direction:column;text-align:center;padding:42px 0 14px}
+  .eyebrow,.cta,.facts,.close .wrap{justify-content:center}
+  .close .wrap{text-align:center}
+  h1{font-size:clamp(35px,10.15vw,56px)}
+  .lead{margin:18px auto 0;max-width:32em}
+  .intro .cta{margin-top:24px}
+  .facts{margin-top:20px}
+  .machine{position:static;width:min(94%,420px);margin-top:10px}
+  .legend span:last-child{margin-left:0}
+  table.cmd thead{display:none}
+  table.cmd tr{display:grid;padding:14px 0;border-bottom:1px solid var(--line)}
+  table.cmd td{border:0;padding:4px 0;width:auto!important;white-space:normal!important}
+  table.cmd td:first-child{font-size:16px}
+  .none{display:none}
+  .cells{gap:2px}.node{grid-template-columns:1fr;gap:6px}
+  .nid span{display:inline;margin-left:10px}
+  .map{gap:14px}
+  .demo-label{font-size:0;gap:0}
+}
+@media(max-width:540px){
+  .btn{min-height:46px;font-size:14px;gap:6px;padding-inline:12px}
+  .cta{gap:10px}
+  .facts{font-size:12px;gap:10px}.facts span{gap:5px}
+  .query{gap:6px}.query code{font-size:12px}
+  .query .icon,.query code span{display:none}
+  .termbar{padding:10px 12px}
+  .legend{display:grid;grid-template-columns:1fr 1fr}
+  .legend span:last-child{grid-column:span 2}
+  .log ol{min-height:85px}
+  .log code{font-size:12px}
+  .c{border-radius:2px}
+  pre{font-size:13px;padding:14px}
+}
+@media(max-width:370px){
+  .btn{padding-inline:9px;font-size:13px}
+  .facts .icon,.btn.primary .icon{display:none}
+}
+</style>
+</head>
+<body>
+
+<nav aria-label="Main"><div class="wrap">
+  <a class="logo" href="index.html#top"><svg viewBox="0 0 128 128" aria-hidden="true"><circle cx="64" cy="64" r="57" fill="none" stroke="currentColor" stroke-width="9"/><path d="M78.90 35.68A32 32 0 1 1 49.10 35.68" fill="none" stroke="currentColor" stroke-width="5" stroke-linecap="round"/><circle cx="94.43" cy="54.11" r="10.5" fill="currentColor"/><circle cx="82.81" cy="89.89" r="10.5" fill="currentColor"/><circle cx="45.19" cy="89.89" r="10.5" fill="currentColor"/><circle cx="33.57" cy="54.11" r="10.5" fill="currentColor"/><circle cx="64.00" cy="32.00" r="10.5" fill="#f0642a"/></svg>kolbasa</a>
+  <button class="menu" type="button" aria-expanded="false" aria-controls="links" aria-label="Navigation menu"><svg class="icon menu-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg> <svg class="icon x" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg></button>
+  <div class="links" id="links">
+    <a href="#migration">Migration</a><a href="#commands">Commands</a><a href="#config">Config</a><a href="#install">Install</a><a href="#safety">Safety</a><a href="docs/getting-started.html">Docs</a><a href="changelog.html">Changelog</a>
+  </div>
+  <a class="gh" href="https://github.com/vgv/kolbasa"><svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.130-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.780-.2-3.640-.89-3.640-3.950 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a>
+</div></nav>
+
+<main>
+<header class="hero band" id="top"><div class="wrap">
+  <div class="top">
+    <div class="intro">
+      <div class="eyebrow"><svg class="icon terminal" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5l7 7-7 7m9-1h7"/></svg> butcher CLI</div>
+      <h1>Rebalance your<br><span>kolbasa cluster</span></h1>
+      <p class="lead">Check cluster health and move shards between PostgreSQL nodes from the terminal. Your services keep running throughout the migration.</p>
+      <div class="cta">
+        <a class="btn primary" href="#install">Install butcher <svg class="icon arrow" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></a>
+        <a class="btn ghost" href="docs/butcher-guide.html"><svg class="icon book" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q8 3 2 5v15q6-2 10 1 4-3 10-1V5q-6-2-10 1v15"/></svg> Read the guide</a>
+      </div>
+      <div class="facts"><span><svg class="icon cube" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/></svg> Docker or JAR</span><span><svg class="icon coffee" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h15v6a6 6 0 0 1-6 6H9a6 6 0 0 1-6-6zM18 10h1a3 3 0 0 1 0 6h-1M6 3v2m5-2v2m5-2v2"/></svg> JVM 17+</span><span><svg class="icon grid" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg> 1,024 shards</span></div>
+    </div>
+    <svg class="machine" viewBox="0 0 640 480" fill="none" aria-hidden="true">
+    <defs>
+      <pattern id="grid" width="96" height="48" x="32" y="14" patternUnits="userSpaceOnUse">
+        <path d="M0 0 96 48M96 0 0 48" stroke="#799dd9" stroke-opacity=".15" stroke-width=".8"/>
+        <circle cx="48" cy="24" r="1.25" fill="#83b5fa" opacity=".36"/>
+      </pattern>
+      <radialGradient id="fade"><stop offset=".45" stop-color="white"/><stop offset="1" stop-color="white" stop-opacity="0"/></radialGradient>
+      <mask id="mesh"><ellipse cx="320" cy="242" rx="415" ry="265" fill="url(#fade)"/></mask>
+      <linearGradient id="face" x2=".8" y2="1">
+        <stop stop-color="#31496b"/><stop offset=".52" stop-color="#213856"/><stop offset="1" stop-color="#142440"/>
+      </linearGradient>
+      <linearGradient id="edge">
+        <stop stop-color="#283f61"/><stop offset=".04" stop-color="#192e4e"/><stop offset=".46" stop-color="#263c5c"/>
+        <stop offset=".49" stop-color="#314a6d"/><stop offset=".53" stop-color="#11223e"/><stop offset=".96" stop-color="#0c1a31"/><stop offset="1" stop-color="#1b3251"/>
+      </linearGradient>
+      <linearGradient id="rim" x2=".3" y2="1">
+        <stop stop-color="#5176aa"/><stop offset=".6" stop-color="#92b9e9"/><stop offset="1" stop-color="#537ebc"/>
+      </linearGradient>
+      <linearGradient id="orange">
+        <stop stop-color="#ff6c22"/><stop offset=".5" stop-color="#ff8d38"/><stop offset=".51" stop-color="#fa5e14"/><stop offset="1" stop-color="#d94310"/>
+      </linearGradient>
+      <linearGradient id="blue">
+        <stop stop-color="#639af6"/><stop offset=".5" stop-color="#87bdff"/><stop offset=".51" stop-color="#3b7bda"/><stop offset="1" stop-color="#2356ab"/>
+      </linearGradient>
+      <filter id="haze" x="-60%" y="-100%" width="220%" height="300%"><feGaussianBlur stdDeviation="9"/></filter>
+      <filter id="light" x="-60%" y="-100%" width="220%" height="300%"><feGaussianBlur stdDeviation="3"/></filter>
+      <path id="lid" d="M-145 -9 -18 -73Q0 -82 18 -73L145 -9Q163 0 145 9L18 73Q0 82 -18 73L-145 9Q-163 0 -145 -9Z"/>
+      <path id="front" d="M-154 0Q-154 5 -145 9L-18 73Q0 82 18 73L145 9Q154 5 154 0"/>
+      <g id="unit">
+        <path d="M-154 0V37Q-154 42 -145 46L-18 110Q0 119 18 110L145 46Q154 42 154 37V0" fill="url(#edge)" stroke="#44648e"/>
+        <use href="#lid" fill="url(#face)" stroke="url(#rim)" stroke-width="1.5"/>
+        <use href="#front" transform="translate(0 33)" stroke="#071225" opacity=".7"/>
+        <g transform="matrix(1 .505 0 1 -129 31)" fill="#081729">
+          <rect width="68" height="6" rx="3" stroke="#3b5573"/>
+          <path d="M4 3H28" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+          <circle cx="91" cy="3" r="3" fill="currentColor"/><circle cx="102" cy="3" r="3" fill="#58769d"/>
+        </g>
+        <g transform="matrix(1 -.505 0 1 77 51)" stroke="#050e20" stroke-linecap="round" stroke-width="3">
+          <path d="M0 0v12m6 -12v12m6 -12v12m6 -12v12m6 -12v12m6 -12v12m6 -12v12m6 -12v12m6 -12v12m6 -12v12"/>
+        </g>
+      </g>
+      <g id="packet" stroke-linejoin="round">
+        <path d="M-18 -9V10L0 19L18 10V-9" fill="currentColor" filter="url(#haze)" opacity=".8"/>
+        <path d="M-18 -9V10L0 19L18 10V-9" fill="inherit" stroke="currentColor"/>
+        <path d="M0 0V19" stroke="currentColor"/>
+        <path d="M-18 -9L0 -18L18 -9L0 0Z" fill="currentColor" stroke="white" stroke-opacity=".65"/>
+      </g>
+      <g id="server">
+        <use href="#lid" transform="translate(0 104) scale(1.05)" fill="#030911" filter="url(#haze)"/>
+        <use href="#unit" y="58"/>
+        <use href="#lid" y="48" stroke="currentColor" stroke-width="24" filter="url(#haze)"/>
+        <use href="#lid" y="48" stroke="currentColor" stroke-width="11"/>
+        <use href="#lid" y="48" stroke="white" opacity=".8" stroke-width="3"/>
+        <use href="#unit"/>
+        <use href="#lid" transform="scale(.91)" stroke="#6688bb"/>
+      </g>
+      <g id="source" color="#619fff">
+        <use href="#server"/>
+        <g transform="scale(.48)" fill="#87baff" stroke="#d7edff" stroke-width="3">
+          <use href="#lid" transform="translate(0 -38) scale(.4)"/>
+          <use href="#lid" transform="translate(75 0) scale(.4)"/>
+          <use href="#lid" transform="translate(-75 0) scale(.4)"/>
+          <use href="#lid" transform="translate(0 38) scale(.4)"/>
+        </g>
+      </g>
+      <path id="network" d="M114 228 320 125 526 228 320 331Z"/>
+      <g id="circuit" stroke="#709bd3">
+        <path d="M-70 157 136 260M-25 210 113 279 150 261M-38 277 87 340 177 295M-12 409 144 331M36 451 177 380V354L241 322M94 111 195 161 292 113M-40 28 140 118 201 87M54 102 121 135"/>
+        <path d="M109 458 229 398M24 305 1 317M107 53 239 119" stroke="#89c3ff" stroke-width="2"/>
+        <g fill="#a2c6fa"><circle cx="87" cy="340" r="3"/><circle cx="94" cy="111" r="3"/><circle cx="121" cy="135" r="3"/><circle cx="177" cy="380" r="3"/></g>
+      </g>
+    </defs>
+    <g mask="url(#mesh)">
+      <rect x="-96" y="-24" width="832" height="540" fill="url(#grid)"/>
+      <g opacity=".62"><use href="#circuit"/><use href="#circuit" transform="translate(640 0) scale(-1 1)"/></g>
+    </g>
+    <use href="#network" stroke="#619dff" stroke-width="7" filter="url(#light)"/>
+    <use href="#network" stroke="#96c6ff" stroke-width="2"/>
+    <use href="#source" transform="translate(320 79) scale(.61)"/>
+    <g fill="url(#blue)" color="#b4ddff">
+      <use href="#packet" x="215" y="177.5"/><use href="#packet" x="425" y="177.5"/>
+    </g>
+    <use href="#source" transform="translate(114 182) scale(.61)"/>
+    <use href="#source" transform="translate(526 182) scale(.61)"/>
+    <path d="M146 244 320 331 494 244" stroke="#ff6d22" stroke-width="6" filter="url(#light)"/>
+    <path d="M146 244 320 331 494 244" stroke="#ffac67" stroke-width="2"/>
+    <g fill="url(#orange)" color="#ffbc70">
+      <use href="#packet" x="177" y="259.5"/><use href="#packet" x="214" y="278"/>
+      <use href="#packet" x="463" y="259.5"/><use href="#packet" x="426" y="278"/>
+    </g>
+    <g transform="translate(320 310) scale(.76)" color="#ff7733">
+      <use href="#server"/>
+      <g transform="scale(1 .63)" stroke="#ffaf72" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M-52 -10A54 54 0 0 1 50 -20L54 -7M27 -16 54 -7 60 -34"/>
+        <path d="M52 10A54 54 0 0 1 -50 20L-54 7M-27 16 -54 7 -60 34"/>
+      </g>
+    </g>
+  </svg>
+  </div>
+
+  <div class="term" role="group" aria-label="Simulated cluster rebalance">
+    <div class="termbar">
+      <div class="query"><svg class="icon terminal" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5l7 7-7 7m9-1h7"/></svg> <code><span>butcher <em>-c cluster.conf </em></span><b>rebalance-cluster</b><em> --shards-per-round=64</em></code></div>
+      <span class="demo-label" id="demo-label">Live demo</span>
+      <button class="live" id="live" type="button" aria-label="Autoplay"><svg class="icon play" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4v16l13-8z" fill="currentColor"/></svg> <svg class="icon pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3v14H7zM14 5h3v14h-3z" fill="currentColor"/></svg></button>
+      <button class="live" id="step" type="button" aria-label="Next step" title="Next step"><svg class="icon step" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14l11-7zM19 5v14" fill="currentColor"/></svg></button>
+    </div>
+    <div class="termbody">
+      <div class="map" id="map"></div>
+      <div class="log"><div class="log-head">Migration log <span class="mono" id="round"></span></div><ol id="log"></ol>
+        <div class="phase" id="phase" aria-label="Migration step"><span data-p="prepare">prepare<i aria-hidden="true">prepare</i></span><span data-p="move">move<i aria-hidden="true">move</i></span><span data-p="finalize">finalize<i aria-hidden="true">finalize</i></span></div>
+      </div>
+    </div>
+    <div class="legend">
+      <span><i class="own"></i>Owned</span><span><i class="mig"></i>Moving out</span>
+      <span><i class="in"></i>Incoming</span><span><i class="got"></i>Transferred</span>
+      <span>1 square = 16 shards</span>
+    </div>
+  </div>
+  <p class="note">In this simulation, node-04 joins empty and takes 64 shards per round until all four nodes own 256 each.</p>
+</div></header>
+
+<section class="band alt" id="migration"><div class="wrap">
+  <span class="kick">Migration</span>
+  <h2>How a shard moves</h2>
+  <p class="sub"><code>rebalance-cluster</code> and <code>drain-nodes</code> plan the moves for you and run these three steps in rounds. You can also run them by hand, one shard at a time.</p>
+  <ol class="life">
+    <li><h3><span class="num">1</span>prepare-migration</h3><p>Updates shard metadata. New messages go to the target node while existing rows stay on the source.</p><p>Consumers see these shards as empty until the move is finalized.</p><p>Before <code>move-data</code>, you can prepare the shard back to its original owner.</p></li>
+    <li><h3><span class="num">2</span>move-data</h3><p>Checks that schemas match, then copies rows in batches of 1000 with <code>INSERT … ON CONFLICT DO NOTHING</code> on the target and deletes the copied rows from the source.</p><p>If interrupted, you can safely repeat this step.</p></li>
+    <li><h3><span class="num">3</span>finalize-migration</h3><p>Promotes every migrating shard to its destination, and consumers pick them up there.</p><p class="warn"><b>Wait for zero rows remaining.</b> Finalize applies to all migrating shards and does not verify that <code>move-data</code> finished.</p></li>
+  </ol>
+  <p class="flowing"><b>Consumers pause only on migrating shards.</b> Use <code>--shards-per-round</code> to limit how many pause at once. If a run stops, completed rounds stay done. Run <code>move-data</code> until it reports zero rows remaining, then <code>finalize-migration</code> before restarting the rebalance or drain.</p>
+  <div class="grid2" style="margin-top:40px">
+    <div><h3>Move a single shard</h3><p class="sub" style="font-size:16px">A good first run on a test cluster.</p></div>
+    <div class="codebox" data-copy-src><div class="codehead">shell<button class="copy" type="button">Copy</button></div><pre><code>butcher -c cluster.conf prepare-migration --target=node-02 --shards=5
+butcher -c cluster.conf move-data
+<span class="tk-c"># only after move-data reports 0 rows remaining</span>
+butcher -c cluster.conf finalize-migration</code></pre></div>
+  </div>
+  <div class="grid2" style="margin-top:40px">
+    <div><h3>Add a node</h3><ol class="list">
+      <li>Bring the node's database up and add its line to the config. <code>init-cluster</code> gives it its id and its copy of the shard map; it joins owning no shards.</li>
+      <li>Add it to your application's <code>Cluster</code>: the queue tables are created on its next start. Confirm with the <code>schema-consistency</code> check.</li>
+      <li>See the plan with the <code>shard-balance</code> check, then carry it out with <code>rebalance-cluster</code>.</li>
+    </ol></div>
+    <div class="codebox" data-copy-src><div class="codehead">shell<button class="copy" type="button">Copy</button></div><pre><code>butcher -c cluster.conf init-cluster
+<span class="tk-c"># after the app's Cluster includes the new node</span>
+butcher -c cluster.conf check-cluster --checks=schema-consistency
+butcher -c cluster.conf check-cluster --checks=shard-balance
+butcher -c cluster.conf rebalance-cluster --shards-per-round=5</code></pre></div>
+  </div>
+</div></section>
+
+<section class="band" id="commands"><div class="wrap">
+  <span class="kick">CLI</span>
+  <h2>Command reference</h2>
+  <p class="sub">Pass <code>-c</code> or <code>--config</code> before the command. Writes require confirmation by default. Select any command to open its guide.</p>
+  <div id="groups"></div>
+</div></section>
+
+<section class="band alt" id="config"><div class="wrap grid2">
+  <div>
+    <span class="kick">Config</span>
+  <h2>One line per node</h2>
+    <p class="sub">A node id, then connection settings. <code>host</code> and <code>dbname</code> are required; <code>port</code> defaults to 5432; <code>user</code>, <code>password</code> and <code>schema</code> are optional.</p>
+    <ul class="list">
+      <li><b>Node ids</b> use letters, digits, <code>_ . -</code>, up to 100 characters, and must match the id stored in that node's database. On a mismatch, commands refuse to run.</li>
+      <li><b>Comments</b> start with <code>#</code>; blank lines are ignored; values may be single-quoted.</li>
+      <li><b>Several files:</b> pass <code>-c</code> once per file. They merge by node id, and on the same key the later file wins: keep topology in one file and passwords in another.</li>
+      <li><b>Unknown keys</b> are ignored. <code>schema</code> sets the connection's <code>currentSchema</code>.</li>
+    </ul>
+  </div>
+  <div style="display:grid;gap:20px">
+    <div class="codebox" data-copy-src><div class="codehead">topology.conf<button class="copy" type="button">Copy</button></div><pre><code><span class="tk-c"># node-id  connection</span>
+node-01  host=db01.internal dbname=orders user=app
+node-02  host=db02.internal dbname=orders user=app
+node-03  host=db03.internal dbname=orders user=app port=6432</code></pre></div>
+    <div class="codebox" data-copy-src><div class="codehead">secrets.conf<button class="copy" type="button">Copy</button></div><pre><code>node-01  password='…'
+node-02  password='…'
+node-03  password='…'</code></pre></div>
+    <div class="codebox" data-copy-src><div class="codehead">shell<button class="copy" type="button">Copy</button></div><pre><code>butcher -c topology.conf -c secrets.conf check-cluster</code></pre></div>
+  </div>
+</div></section>
+
+<section class="band" id="install"><div class="wrap grid2">
+  <div>
+    <span class="kick">Quick start</span>
+  <h2>Install butcher</h2>
+    <p class="sub">Run the same commands with Docker or Java. Pin an image tag for migrations because <code>:latest</code> can change mid-rebalance.</p>
+    <div class="points">
+      <div><h3>Docker</h3><p>Mount the folder with your config files and run from it.</p></div>
+      <div><h3>Fat jar</h3><p>Download <code>butcher.jar</code> from the <a href="https://github.com/vgv/kolbasa/releases/latest">latest GitHub release</a>. Needs Java 17 or later. Check with <code>butcher --version</code>.</p></div>
+      <div><h3>From code</h3><p>Every command is also a method on <code>kolbasa.cluster.admin.ClusterAdmin</code>, built from a map of node ids to <code>DataSource</code>s: <code>checkCluster()</code>, <code>rebalanceCluster(shardsPerRound)</code>, <code>drainNodes(nodes, shardsPerRound)</code>, <code>prepareMigration(target, shards)</code>, <code>moveData()</code>, <code>finalizeMigration()</code> and the rest. Results are plain data; progress goes to a <code>ProgressCallback</code>.</p></div>
+    </div>
+  </div>
+  <div style="display:grid;gap:20px">
+    <div class="codebox" data-copy-src><div class="codehead">Docker<button class="copy" type="button">Copy</button></div><pre><code>docker run --rm -v "$(pwd)":/work -w /work \
+  ghcr.io/vgv/butcher:latest -c cluster.conf check-cluster</code></pre></div>
+    <div class="codebox" data-copy-src><div class="codehead">Java<button class="copy" type="button">Copy</button></div><pre><code>java -jar butcher.jar -c cluster.conf check-cluster</code></pre></div>
+  </div>
+</div></section>
+
+<section class="band alt" id="safety"><div class="wrap grid2">
+  <div>
+    <span class="kick">Safety</span>
+  <h2>Before you run a migration</h2>
+    <ul class="list">
+      <li><b>Asks first.</b> Writing commands ask for confirmation unless you pass <code>--yes</code> / <code>-y</code>. Without a terminal and without <code>--yes</code>, they fail instead of assuming consent.</li>
+      <li><b>Preview for free.</b> <code>rebalance-cluster</code> and <code>drain-nodes</code> print their plan before asking: answer <code>n</code> to see it without changing anything.</li>
+      <li><b>Repeatable.</b> <code>move-data</code> is safe to re-run, and <code>prepare-migration</code> with the same arguments changes nothing. It refuses a target that already owns the shard or is not a cluster node.</li>
+      <li><b>Never on its own.</b> Checks propose moves; only a command you run makes them.</li>
+    </ul>
+  </div>
+  <div>
+    <h3>check-cluster in CI and cron</h3>
+    <p class="sub" style="font-size:16px;margin-top:6px">Each check prints a green or yellow first line; a healthy run ends with <code>All checks passed.</code> Exit codes are made for scripts:</p>
+    <div class="exit"><b>0</b><span>all checks passed</span><b>1</b><span>the checks could not run: bad input, an unreachable node, an id mismatch, no shard map</span><b>2</b><span>at least one check found something</span></div>
+    <h3 style="margin-top:32px">Know before you plan</h3>
+    <ul class="list">
+      <li>Balance counts <b>shards, not data volume or traffic</b>. Look at real row counts before trusting a plan.</li>
+      <li><code>rebalance-cluster</code> and <code>drain-nodes</code> take no table filters.</li>
+      <li>Every node must be reachable.</li>
+      <li>butcher does not add or remove nodes: membership lives in the config file and your infrastructure.</li>
+    </ul>
+  </div>
+</div></section>
+
+<section class="close band"><div class="wrap">
+  <div><h2>Start with a check</h2><p>It only reads. Run it against your cluster now and see what butcher sees.</p></div>
+  <div class="cta"><a class="btn primary" href="docs/butcher-guide.html">Read the butcher guide</a><a class="btn ghost" href="index.html">Back to kolbasa</a></div>
+</div></section>
+
+</main>
+<footer><div class="wrap">
+  <a href="index.html">kolbasa</a>
+  <a href="docs/getting-started.html">Docs</a>
+  <a href="changelog.html">Changelog</a>
+  <a href="https://github.com/vgv/kolbasa">GitHub</a>
+  <a href="https://central.sonatype.com/artifact/io.github.vgv/kolbasa">Maven Central</a>
+  <span class="end">Apache License 2.0</span>
+</div></footer>
+
+<script>
+{
+const menu = document.querySelector('.menu');
+const closeMenu = () => menu.setAttribute('aria-expanded', 'false');
+menu.addEventListener('click', () => menu.setAttribute('aria-expanded', String(menu.getAttribute('aria-expanded') !== 'true')));
+document.addEventListener('click', e => { if (!menu.contains(e.target)) closeMenu(); });
+document.addEventListener('focusin', e => { if (!e.target.closest('nav')) closeMenu(); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && menu.getAttribute('aria-expanded') === 'true') {
+    closeMenu();
+    menu.focus();
+  }
+});
+
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* command reference */
+const GROUPS = [
+  {name: 'Diagnostics', note: 'Read only. Run it before and after anything else.', cmds: [
+    ['check-cluster', 'Reports on shard balance, schema consistency, orphan tables, migration state and the copies of the shard map. Exit code 0, 1 or 2. Pick checks by name.', ['--checks=<check,...>', 'shard-balance', 'schema-consistency', 'orphan-tables', 'migration-state', 'shard-map']]]},
+  {name: 'Setup', note: 'For a new cluster, and for adding a node to an existing one.', cmds: [
+    ['init-cluster', 'Runs init-nodes, init-shards and sync-shards in one go.', []],
+    ['init-nodes', 'Prepares each node in the config.', []],
+    ['init-shards', 'Assigns shards. --shards needs --target.', ['--target=<node-id>', '--shards=<0,1,2,...>']]]},
+  {name: 'Maintenance', note: '', cmds: [
+    ['sync-shards', 'Brings every copy of the shard map up to date.', []]]},
+  {name: 'High-level moves', note: 'Plan, print the plan, ask, then loop over prepare, move and finalize in rounds.', cmds: [
+    ['rebalance-cluster', 'Evens out shards across all nodes. Use it after adding a node.', ['--shards-per-round=<n>  (1..1024, default 1)']],
+    ['drain-nodes', 'Moves every shard off the given nodes, so you can remove them.', ['--nodes=<node-id,...>  (required)', '--shards-per-round=<n>']]]},
+  {name: 'Low-level migration', note: 'The three steps the high-level commands are made of, in this order.', cmds: [
+    ['prepare-migration', 'Points the shards at the target node. Metadata only.', ['--target=<node-id>', '--shards=<0..1023,...>']],
+    ['move-data', 'Copies rows to the target and deletes them from the source. Safe to re-run.', ['--include-tables=<t1,...>', '--exclude-tables=<t1,...>']],
+    ['finalize-migration', 'Promotes all migrating shards. Run only at zero rows remaining.', []]]}
+];
+document.getElementById('groups').innerHTML = GROUPS.map(g => `<div class="group"><h3>${esc(g.name)}</h3>${g.note ? `<p>${esc(g.note)}</p>` : ''}<table class="cmd"><thead><tr><th>Command</th><th>What it does</th><th>Options</th></tr></thead><tbody>${g.cmds.map(([c, d, o]) => `<tr><td><a href="docs/butcher-guide.html#${esc(c)}">${esc(c)}</a></td><td>${esc(d)}</td><td>${o.length ? o.map(x => `<code>${esc(x)}</code>`).join('') : '<span class="none">none</span>'}</td></tr>`).join('')}</tbody></table></div>`).join('');
+
+/* shell and config highlighting; prompts are drawn by CSS so Copy gets clean commands */
+const SUB = /^(check-cluster|init-cluster|init-nodes|init-shards|sync-shards|rebalance-cluster|drain-nodes|prepare-migration|move-data|finalize-migration|run)$/;
+const tok = t => {
+  if (/^-/.test(t)) { const i = t.indexOf('='); return i < 0 ? `<span class="fl">${esc(t)}</span>` : `<span class="fl">${esc(t.slice(0, i))}</span><span class="op">=</span><span class="va">${esc(t.slice(i + 1))}</span>`; }
+  if (SUB.test(t)) return `<span class="sc">${esc(t)}</span>`;
+  if (t === '\\') return `<span class="op">\\</span>`;
+  return /\.(conf|jar)$|^ghcr\.io|^"\$/.test(t) ? `<span class="va">${esc(t)}</span>` : esc(t);
+};
+document.querySelectorAll('[data-copy-src]').forEach(box => {
+  const name = box.querySelector('.codehead').firstChild.textContent.trim(), code = box.querySelector('pre code'), src = code.textContent;
+  if (/^(shell|Docker|Java)$/.test(name)) {
+    box.classList.add('sh');
+    let cont = false;
+    code.innerHTML = src.split('\n').map(l => {
+      if (/^\s*#/.test(l)) return `<span class="ln tk-c">${esc(l)}</span>`;
+      const parts = l.trim().split(/(\s+)/), first = cont ? '' : 'cmd';
+      const html = parts.map((t, i) => /^\s+$/.test(t) ? t : (!cont && i === 0) ? `<span class="pg">${esc(t)}</span>` : tok(t)).join('');
+      const out = `<span class="ln ${cont ? 'more' : first}">${html}</span>`;
+      cont = /\\$/.test(l.trim());
+      return out;
+    }).join('\n');
+  } else if (/\.conf$/.test(name)) {
+    box.classList.add('cf');
+    code.innerHTML = src.split('\n').map(l => /^\s*#/.test(l) ? `<span class="tk-c">${esc(l)}</span>` :
+      esc(l).replace(/(\s)([a-z]+)=(\S+)/g, '$1<span class="ky">$2</span>=<span class="va">$3</span>').replace(/^(\S+)/, '<span class="id">$1</span>')).join('\n');
+  }
+});
+
+/* copy buttons */
+document.querySelectorAll('.copy').forEach(b => {
+  b.innerHTML = `<svg class="icon duplicate" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/></svg><span>Copy</span>`;
+});
+document.addEventListener('click', async e => {
+  const b = e.target.closest('.copy'); if (!b) return;
+  const pre = b.closest('[data-copy-src]').querySelector('pre');
+  const label = b.querySelector('span');
+  try { await navigator.clipboard.writeText(pre.textContent); label.textContent = 'Copied'; }
+  catch (err) { window.getSelection().selectAllChildren(pre); label.textContent = 'Selected'; }
+  setTimeout(() => { label.textContent = 'Copy'; }, 1500);
+});
+
+/* rebalance simulation: 64 cells of 16 shards; node-04 joins empty and ends with 16 cells */
+const NODES = ['node-01', 'node-02', 'node-03', 'node-04'];
+const START = i => i < 22 ? 0 : i < 43 ? 1 : 2;
+const MOVES = [16, 38, 59, 17, 39, 60, 18, 40, 61, 19, 41, 62, 20, 42, 63, 21];
+const ROUNDS = [0, 1, 2, 3].map(r => MOVES.slice(r * 4, r * 4 + 4));
+let owner, state, got, log, round, phase, prog;
+const reset = () => { owner = Array.from({length: 64}, (_, i) => START(i)); state = {}; got = new Set(); log = []; round = -1; phase = 'idle'; prog = 0;
+  say('init-cluster', 'node-04 joined with no shards.', true); };
+const say = (call, text, ok) => { log.unshift({call, text, ok}); log = log.slice(0, 3); };
+const range = cells => [...cells].sort((a, b) => a - b).map(i => `${i * 16}–${i * 16 + 15}`).join(', ');
+const mapEl = document.getElementById('map'), logEl = document.getElementById('log'), phaseEl = document.getElementById('phase');
+const render = () => {
+  document.getElementById('round').textContent = phase === 'done' ? 'Balanced' : round < 0 ? 'Ready' : `Round ${round + 1} of 4`;
+  mapEl.innerHTML = NODES.map((n, ni) => {
+    const mine = owner.map((o, i) => o === ni ? i : -1).filter(i => i >= 0);
+    const incoming = ni === 3 ? Object.keys(state).filter(k => state[k] === 'mig').map(Number) : [];
+    const list = mine.map(i => got.has(i) ? 'got' : state[i] === 'mig' ? 'mig' : 'own').concat(incoming.map(() => 'in'));
+    const slots = Array.from({length: 24}, (_, k) => `<i class="c ${list[k] || ''}"></i>`).join('');
+    return `<div class="node${ni === 3 ? ' new' : ''}"><div class="nid">${n}<span>${mine.length * 16} shards</span></div><div class="cells">${slots}</div></div>`;
+  }).join('');
+  logEl.innerHTML = log.map(l => `<li class="${l.ok ? 'ok' : ''}"><code>${esc(l.call)}</code><span>${esc(l.text)}</span></li>`).join('');
+  /* each label fills left to right as its step runs; emptying for a new round is instant */
+  const at = {prepare: 0, move: 1, finalize: 2, done: 3}[phase] ?? -1;
+  phaseEl.querySelectorAll('span').forEach((s, i) => {
+    const rest = i < at ? 0 : i > at ? 100 : phase === 'move' ? 100 - prog : 0;
+    const f = s.querySelector('i'), prev = +(f.dataset.r ?? 100);
+    /* a step that starts again (next round) empties first, then fills */
+    if (i === at && phase !== 'move' && prev === 0 && f.dataset.p !== phase && !still) { f.style.transition = 'none'; f.style.clipPath = 'inset(0 100% 0 0)'; void f.offsetWidth; f.dataset.r = 100; }
+    f.dataset.p = i === at ? phase : '';
+    f.style.transition = rest > +f.dataset.r || still ? 'none' : 'clip-path 1.05s linear';
+    f.style.clipPath = `inset(0 ${rest}% 0 0)`; f.dataset.r = rest;
+    s.setAttribute('aria-current', String(i === at));
+  });
+};
+const step = () => {
+  if (phase === 'idle' || phase === 'finalize') {
+    if (round === 3) { phase = 'done'; say('check-cluster', 'All checks passed. 256 shards on every node.', true); return; }
+    round++; phase = 'prepare';
+    ROUNDS[round].forEach(i => { state[i] = 'mig'; });
+    say('prepare-migration', `Shards ${range(ROUNDS[round])} → node-04`);
+  } else if (phase === 'prepare') {
+    phase = 'move'; prog = 34;
+    say('move-data', 'Moving rows in batches of 1,000.');
+  } else if (phase === 'move') {
+    /* move fills to 100% in its own beat; finalize starts on the next one */
+    if (prog < 100) prog = Math.min(100, prog + 33);
+    else { phase = 'finalize'; ROUNDS[round].forEach(i => { delete state[i]; owner[i] = 3; got.add(i); });
+      say('finalize-migration', '0 rows left. Transferred 64 shards to node-04.', true); }
+  } else if (phase === 'done') {
+    reset();
+  }
+};
+const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+reset();
+step();
+render();
+let running = !still, timer = null;
+const liveBtn = document.getElementById('live');
+const setLive = () => {
+  const status = document.getElementById('demo-label');
+  status.textContent = running ? 'Live demo' : 'Paused';
+  status.classList.toggle('paused', !running);
+  liveBtn.title = running ? 'Pause demo' : 'Play demo';
+  liveBtn.setAttribute('aria-pressed', String(running));
+  clearInterval(timer);
+  if (running) timer = setInterval(() => { if (!document.hidden) { step(); render(); } }, 1800);
+};
+liveBtn.addEventListener('click', () => { running = !running; setLive(); });
+document.getElementById('step').addEventListener('click', () => {
+  running = false;
+  setLive();
+  step();
+  render();
+});
+setLive();
+}
+</script>
+</body>
+</html>
